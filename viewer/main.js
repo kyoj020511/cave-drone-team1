@@ -19,8 +19,12 @@ const MIX_TILT = 0.35;           // share of a rotor's thrust the roll/pitch dem
 const MIX_YAW = 0.25;            // same for the yaw demand
 
 // ---------------------------------------------------------------- scene
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
+// ?lite=1 for slow GPUs: flat untextured rock, cheap shading, half resolution.
+// ?res=N sets the render resolution as a share of the screen's (below 1 also drops antialiasing).
+const LITE = new URLSearchParams(location.search).get("lite") === "1";
+const RES = Number(new URLSearchParams(location.search).get("res")) || (LITE ? 0.5 : 1);
+const renderer = new THREE.WebGLRenderer({ antialias: RES >= 1 });
+renderer.setPixelRatio(window.devicePixelRatio * RES);
 renderer.setSize(innerWidth, innerHeight);
 renderer.autoClear = false;
 document.body.prepend(renderer.domElement);
@@ -174,10 +178,19 @@ const ROCK_TEXTURES = ["CaveWall", "StriatedRock", "RockPile", "Grass", "Gravel"
 const texLoader = new THREE.TextureLoader();
 
 function rockMaterials(map, set) {
+  if (LITE) {
+    const color = set === "Grass" ? 0x6b7a4a : 0x9a8670;
+    const over = new THREE.MeshLambertMaterial({
+      color, side: THREE.DoubleSide, fog: false,
+      transparent: true, opacity: $("opacity").value / 100, depthWrite: $("opacity").value > 90,
+    });
+    caveMats.push(over);
+    return { over, fpv: new THREE.MeshLambertMaterial({ color, side: THREE.FrontSide }) };
+  }
   const tex = (kind, srgb) => {
     const t = texLoader.load(`/maps/${map}/textures/${set}_${kind}.jpg`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;           // tile UVs run well past 1
-    t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    t.anisotropy = RES >= 1 ? renderer.capabilities.getMaxAnisotropy() : 1;
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
@@ -220,13 +233,15 @@ function onInit(msg) {
         caveMeshes.push({ mesh: o, ...textured[set] });
       } else {
         const spike = /speleo/i.test(o.name) || /speleo/i.test(o.parent?.name || "");
-        const over = new THREE.MeshStandardMaterial({
-          color: spike ? 0xe8dcc4 : 0xc9b496, roughness: 0.9, side: THREE.DoubleSide, fog: false,
+        const Mat = LITE ? THREE.MeshLambertMaterial : THREE.MeshStandardMaterial;
+        const over = new Mat({
+          color: spike ? 0xe8dcc4 : 0xc9b496, side: THREE.DoubleSide, fog: false,
           transparent: true, opacity: $("opacity").value / 100, depthWrite: false,
+          ...(LITE ? {} : { roughness: 0.9 }),
         });
-        const fpv = new THREE.MeshStandardMaterial({
-          color: spike ? 0xd9ccb2 : 0x8f7e69, roughness: spike ? 0.55 : 0.95, metalness: 0,
-          side: THREE.DoubleSide,
+        const fpv = new Mat({
+          color: spike ? 0xd9ccb2 : 0x8f7e69, side: THREE.DoubleSide,
+          ...(LITE ? {} : { roughness: spike ? 0.55 : 0.95, metalness: 0 }),
         });
         o.material = over;
         caveMats.push(over);
