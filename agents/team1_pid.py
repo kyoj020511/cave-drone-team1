@@ -39,6 +39,7 @@ from pathlib import Path
 import numpy as np
 
 from cavesim.api import Agent, Command, body_rotation
+from agents.team1_control import PurePursuit
 
 # A freshly built runs/route.json wins; otherwise the route committed to the repo (runs/ is gitignored).
 ROUTE = next((p for p in (Path("runs/route.json"), Path("logs/route.json")) if p.exists()), Path("logs/route.json"))
@@ -150,6 +151,9 @@ class PIDFollower(Agent):
         self.i = 0
         self.pid = PID(KP, KI, KD)
         self.vmax = np.array([info["max_speed_xy"], info["max_speed_xy"], info["max_speed_z"]])
+        # The route (and later the breadcrumbs) is flown by Pure Pursuit with a braking-distance
+        # speed plan (agents/team1_control.py); the PID is kept for point goals (survivor, base).
+        self.pp = PurePursuit(self.wps, self.vmax[0], self.vmax[2])
         self.last_t = None
         self.best, self.best_t = None, 0.0      # closest approach to the current waypoint, and when
         self.target = np.array(info["target"], dtype=float)
@@ -178,6 +182,7 @@ class PIDFollower(Agent):
                 self.crumbs.append(obs.pos.copy())
             self.look_for_survivor(obs)
 
+        v = None
         if self.update_homing(obs):
             # Home: odometry corrected by GPS, base from info. Height stays on the odometry,
             # which hardly drifts vertically (GPS height is the noisiest axis).
@@ -190,33 +195,20 @@ class PIDFollower(Agent):
             # Approach: the goal comes from the detector's relative position, not the route.
             error = self.survivor + [0.0, 0.0, HOVER_Z] - obs.pos
         else:
-            error = self.wps[self.i] - obs.pos
-            dist = float(np.linalg.norm(error))
-            if self.best is None or dist < self.best - STALL_GAIN:
-                self.best, self.best_t = dist, obs.t          # progress: restart the stall clock
-            stalled = obs.t - self.best_t > STALL_T
-            if dist < ACCEPT_R or stalled:
-                if stalled:
-                    print(f"[team1_pid] drone {self.id}: no progress to wp {self.i} for {STALL_T:.0f} s "
-                          f"({dist:.2f} m left), skipping it")
-                if self.i < len(self.wps) - 1:
-                    self.i += 1
-                    self.pid.reset()
-                    error = self.wps[self.i] - obs.pos
-                elif not self.reached:
-                    self.landing = True                       # end of the recorded route, as before
-                    return Command(land=True)
-                # On the way back the last crumb is just outside the cave: hold on to it until
-                # GPS takes over; landing in the cave would end the mission there.
-                self.best, self.best_t = float(np.linalg.norm(error)), obs.t
+            v, carrot = self.follow_route(obs)
+            if v is None:
+                self.landing = True                           # end of the recorded route, as before
+                return Command(land=True)
+            error = carrot - obs.pos
 
-        # The PID clips its output at the speed limits and stops integrating on saturated axes;
-        # the horizontal limit drops near rock ahead.
-        vxy = min(self.vmax[0], speed_limit(obs, error))
-        v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
-        h = np.linalg.norm(v[:2])
-        if h > vxy:
-            v[:2] *= vxy / h
+        if v is None:
+            # Point goals: the PID clips its output at the speed limits and stops integrating on
+            # saturated axes; the horizontal limit drops near rock ahead.
+            vxy = min(self.vmax[0], speed_limit(obs, error))
+            v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
+            h = np.linalg.norm(v[:2])
+            if h > vxy:
+                v[:2] *= vxy / h
         v = slide(obs, v)
         self.log.writerow([round(obs.t, 1), self.i, *np.round(error, 3), *np.round(v, 3)])
         self.log_file.flush()
@@ -230,6 +222,27 @@ class PIDFollower(Agent):
         turn = (want - obs.yaw + np.pi) % (2 * np.pi) - np.pi
         yaw_rate = np.clip(1.5 * turn, -YAW_RATE_MAX, YAW_RATE_MAX) if np.hypot(look[0], look[1]) > 0.5 else 0.0
         return Command(vel=v, yaw_rate=yaw_rate)
+
+    def follow_route(self, obs):
+        """Pure Pursuit along self.wps. Returns (velocity, carrot), or (None, None) at the end of the
+        route on the way in. Stall rule as before: no STALL_GAIN of progress in STALL_T s skips
+        ahead by one waypoint spacing."""
+        pp = self.pp
+        pp.update_progress(obs.pos)
+        if self.best is None or pp.s > self.best + STALL_GAIN:
+            self.best, self.best_t = pp.s, obs.t              # progress: restart the stall clock
+        stalled = obs.t - self.best_t > STALL_T
+        if stalled:
+            print(f"[team1_pid] drone {self.id}: no progress near wp {pp.segment()} for {STALL_T:.0f} s, skipping it")
+            pp.skip(CRUMB_STEP)
+            self.best, self.best_t = pp.s, obs.t
+        self.i = pp.segment()
+        near_end = pp.remaining() < 0.5
+        if near_end and not self.reached and (np.linalg.norm(pp.path[-1] - obs.pos) < ACCEPT_R or stalled):
+            return None, None
+        # On the way back the last crumb is just outside the cave: the arrival speed brings the
+        # drone to rest there until GPS takes over; landing in the cave would end the mission.
+        return pp.command(obs, obs.pos)
 
     def look_for_survivor(self, obs):
         """Track the survivor from the detector; mark it reached once close enough."""
@@ -269,6 +282,7 @@ class PIDFollower(Agent):
         if len(self.crumbs) > 1:
             self.wps = np.array(self.crumbs[::-1])
             self.i = 0
+            self.pp.set_path(self.wps)
         print(f"[team1_pid] t={obs.t:.1f} s: {why}, heading back along {len(self.wps)} breadcrumbs")
         self.pid.reset()
         self.best, self.best_t = None, obs.t     # the detour must not count as a stall
