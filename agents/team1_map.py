@@ -240,6 +240,26 @@ class OccupancyMap:
         keep = np.linalg.norm((idx + 0.5) * self.res - center, axis=1) <= radius
         return pack(idx[keep])
 
+    def dense(self, lo, shape):
+        """Log-odds of the box of voxels lo .. lo + shape (integer voxel indices) as a dense float32
+        array; 0 where never seen. Copies whole block slices, no per-voxel work."""
+        lo = np.asarray(lo, dtype=np.int64)
+        shape = np.asarray(shape, dtype=np.int64)
+        hi = lo + shape
+        out = np.zeros(tuple(shape), dtype=np.float32)
+        clo, chi = lo >> self.shift, (hi - 1) >> self.shift
+        for ci in range(clo[0], chi[0] + 1):
+            for cj in range(clo[1], chi[1] + 1):
+                for ck in range(clo[2], chi[2] + 1):
+                    blk = self.blocks.get(int(pack(np.array([[ci, cj, ck]]))[0]))
+                    if blk is None:
+                        continue
+                    base = np.array([ci, cj, ck]) << self.shift
+                    a, b = np.maximum(lo, base), np.minimum(hi, base + self.chunk)
+                    out[a[0] - lo[0]:b[0] - lo[0], a[1] - lo[1]:b[1] - lo[1], a[2] - lo[2]:b[2] - lo[2]] = \
+                        blk[a[0] - base[0]:b[0] - base[0], a[1] - base[1]:b[1] - base[1], a[2] - base[2]:b[2] - base[2]]
+        return out
+
     def frontiers(self, center, radius):
         """Free voxels within radius of center with an unknown face neighbour: the edge of the map."""
         free = self.free_keys_near(center, radius)

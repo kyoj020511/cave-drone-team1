@@ -17,8 +17,10 @@ import statistics
 import time
 from pathlib import Path
 
+import numpy as np
+
 from cavesim.config import SimConfig
-from cavesim.sim import run_mission
+from cavesim.sim import Simulator
 
 ROOT = Path(__file__).resolve().parent
 
@@ -47,11 +49,24 @@ def main():
         t0 = time.time()
         sink = io.StringIO() if args.quiet else None
         with contextlib.redirect_stdout(sink) if sink else contextlib.nullcontext():
-            r = run_mission(map_dir, agent_cls, n_drones=1, odom=args.odom, lidar=args.lidar, seed=seed,
-                            cfg=SimConfig(target_error_m=args.target_error), aero=args.aero)
+            # run_mission's loop, kept here so the harness can also measure where the drone landed
+            # (ground truth for the report only; the agent never sees it)
+            sim = Simulator(map_dir, 1, agent_cls, cfg=SimConfig(target_error_m=args.target_error), odom=args.odom,
+                            lidar=args.lidar, seed=seed, aero=args.aero)
+            try:
+                while sim.step():
+                    pass
+                r = sim.score()
+                d = sim.drones[0]
+                r["status"] = d.status
+                r["landing_to_base_m"] = (round(float(np.linalg.norm((d.true_pos() - sim.base)[:2])), 2)
+                                          if d.status == "landed" else None)
+            finally:
+                sim.close()
         r["seed"], r["wall_s"] = seed, round(time.time() - t0)
         results.append(r)
         print(f"seed {seed}: success={r['success']} lap={r['lap_time_s']} rescued={r['rescued_at_s']} "
+              f"status={r['status']} landing_to_base={r['landing_to_base_m']} "
               f"collisions={r['collisions']} worst_hit={r['worst_hit_ms']} crashed={r['crashed']} "
               f"cause={r['crash_cause']} battery_dead={r['battery_dead']} out={r['out_of_course']} "
               f"drift={r['final_drift_m']} dist={r['distance_m']} t={r['time_s']} wall={r['wall_s']}s", flush=True)
