@@ -123,7 +123,9 @@ DEBUG_EVERY, DEBUG_PHASE, DEBUG_MAX_PTS = 20, 5, 15000
 # ---- homing
 GPS_TAU = 5.0         # s: averaging time of the GPS - odometry offset
 GPS_MIN_S = 3.0       # s of fixes before the offset is used at all
-GPS_TRUST = 1.5       # m: offsets smaller than this are left alone (odometry trusted)
+GPS_TRUST = 0.3       # m: offsets smaller than this are left alone (odometry trusted). 1.5 m let seed 7 land
+                      # on its odometry alone, 2.93 m adrift, 3.52 m from the base (home radius 3 m): the GPS
+                      # (~1-2 m off) is the better of the two after a flight
 GPS_RATE = 0.3        # m/s the applied correction may move
 LAND_R = 0.4          # m (corrected) over the base ...
 LAND_V = 0.25         # m/s ... and slower than this ...
@@ -201,12 +203,19 @@ class Planner:
                 n = COVER_NBR
                 yy2, xx2 = np.mgrid[-n:n + 1, -n:n + 1]
                 covered = binary_dilation(covered, structure=(xx2 ** 2 + yy2 ** 2 <= n * n).reshape(2 * n + 1, 2 * n + 1, 1))
-            free &= inside | covered
+            in_box = ((xs >= x0) & (xs <= x1))[:, None, None] & ((ys >= y0) & (ys <= y1))[None, :, None] \
+                & ((zs >= z0) & (zs <= z1))[None, None, :]
+            if cave_only:
+                # In the cave the staging box is outside: only the mouth is usable there, whatever rock is
+                # mapped above. The cliffs beside the mouth put "rock above" over open air, and the drone
+                # flew up the outside into the box's fences, which the LiDAR cannot see: seeds 5 and 6
+                # broke on them at 2.0 m/s (y = -29.9, z 18-30), seed 9 was stuck there till the battery died.
+                free &= np.where(in_box, inside, inside | covered)
+            else:
+                free &= inside | covered
             # Shafts only in the cave: out of the staging box, away from the mouth, rock mapped above (no
             # mouth exemption). The open sky in front of the mouth is "free straight up, ending in unknown"
             # too: both seeds climbed it to z 20 at t=16-70 s, then broke on the cliff.
-            in_box = ((xs >= x0) & (xs <= x1))[:, None, None] & ((ys >= y0) & (ys <= y1))[None, :, None] \
-                & ((zs >= z0) & (zs <= z1))[None, None, :]
             shaft_ok = covered & ~in_box
             if mouth is not None:
                 m = np.asarray(mouth, dtype=float)
