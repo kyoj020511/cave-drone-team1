@@ -47,13 +47,28 @@ from agents.team1_map import FREE_T, OCC_T, OccupancyMap, sweep_in_odom
 
 # ---- planning box and costs
 HALF_XY = 60          # voxels (30 m at 0.5 m) each way around the drone
-DOWN_Z, UP_Z = 16, 30 # voxels below / above the drone (8 m / 15 m)
+DOWN_Z, UP_Z = 16, 40 # voxels below / above the drone (8 m / 20 m: a shaft to the level above fits)
 NEAR_COST = 4.0       # cost factor for a free voxel next to rock
-Z_COST = 1.0          # extra cost factor on steps that change height (keep to mid-passage, off the ceiling)
-LAMBDA = 0.3          # frontier score = horizontal distance to target + LAMBDA * path cost + Z_GOAL_W * |dz|
-Z_GOAL_W = 1.0        # per metre of height between the frontier and the drone. The LiDAR's blind cone under
-                      # the drone leaves unknown at the floor for good; scored by 3D distance (target z = 20 m)
-                      # those floor frontiers at z -4..0 kept winning and the drone circled a pocket
+Z_COST = 0.3          # extra cost factor on steps that change height
+LAMBDA = 0.3          # frontier score = distance to target (height weighted DZ_W) + LAMBDA * path cost
+DZ_W = 3.0            # height counts this much in the distance a frontier leaves to the target: caves are stacked
+                      # levels (idea from agents/planner.py, its DZ_W). It replaces a penalty on the height
+                      # difference to the *drone*, which kept every goal at the drone's own level: seed 0 spent
+                      # 193 s at z 2.4-3.9 under a step up to the passage at z 4.7, climbing > 0.3 m/s in 1 % of
+                      # ticks, with the survivor 18 m higher (target z 20, entrance z 1.6)
+COVER_NBR = 4         # voxels (2 m): "rock mapped above" counts the columns this close around too (idea from
+                      # agents/planner.py, its COLUMN): straight up is the LiDAR's blind cone, so inside a
+                      # shaft the rock above shows only in the shaft's walls
+# ---- vertical shafts (the survivor's level is ~18 m up a shaft on rescue_easy)
+SHAFT_DZ = 5.0        # m: the target this much higher than the drone makes shafts worth looking for
+SHAFT_FREE_VOX = 6    # voxels (3 m): free straight above the flight level for a column to count as a shaft...
+SHAFT_MAX_COST = 40.0 # ... reachable for at most this path cost
+SHAFT_MOUTH_M = 10.0  # m: no shafts this close (horizontally) to the cave mouth
+V_CLIMB = 0.5         # m/s up a shaft (below V_MAX_Z: wall turbulence, ceiling effect)
+CLIMB_HOLD_KP = 0.8   # (m/s)/m holding the shaft's centre while climbing
+CLIMB_STALL_S = 1.5   # s commanding up without rising 0.15 m: rock above (felt, as agents/planner.py does)
+SIDE_OPEN_DZ = 1.5    # m: a frontier within this of the climbing height, off to the side, ends the climb...
+SIDE_OPEN_MIN = 3.0   # ... once we are this far above the shaft's bottom
 HYST_M = 3.0          # keep the current goal unless another scores better by this much (no flip-flopping)
 GOAL_R = 1.5          # m: voxels this close to a point goal count as reaching it
 MIN_GOAL_M = 4.0      # m: frontiers closer than this to the drone are not worth a plan
@@ -141,7 +156,7 @@ class Planner:
         self.staging = None if staging_box is None else np.asarray(staging_box, dtype=float)
 
     def plan(self, pos, goal_point, mode="goal", avoid=(), search_center=None, search_r=None, prefer=None,
-             cave_only=True, mouth=None, visited=None, nogo=()):
+             cave_only=True, mouth=None, visited=None, nogo=(), want_shaft=False):
         """mode "goal": reach goal_point if reachable, else the best frontier toward it.
         mode "search": the nearest reachable frontier within search_r of search_center.
         prefer: the current goal; kept while it scores within HYST_M of the best.
@@ -177,10 +192,25 @@ class Planner:
             yy, xx = np.mgrid[-COVER_MARGIN:COVER_MARGIN + 1, -COVER_MARGIN:COVER_MARGIN + 1]
             disk = (xx ** 2 + yy ** 2 <= COVER_MARGIN ** 2).reshape(k, k, 1)
             covered = ~binary_dilation(~above, structure=disk)
+            if COVER_NBR:                                       # rock above in a column close by counts too
+                n = COVER_NBR
+                yy2, xx2 = np.mgrid[-n:n + 1, -n:n + 1]
+                covered = binary_dilation(covered, structure=(xx2 ** 2 + yy2 ** 2 <= n * n).reshape(2 * n + 1, 2 * n + 1, 1))
             free &= inside | covered
+            # Shafts only in the cave: out of the staging box, away from the mouth, rock mapped above (no
+            # mouth exemption). The open sky in front of the mouth is "free straight up, ending in unknown"
+            # too: both seeds climbed it to z 20 at t=16-70 s, then broke on the cliff.
+            in_box = ((xs >= x0) & (xs <= x1))[:, None, None] & ((ys >= y0) & (ys <= y1))[None, :, None] \
+                & ((zs >= z0) & (zs <= z1))[None, None, :]
+            shaft_ok = covered & ~in_box
+            if mouth is not None:
+                m = np.asarray(mouth, dtype=float)
+                shaft_ok &= (((xs - m[0]) ** 2)[:, None, None] + ((ys - m[1]) ** 2)[None, :, None]) > SHAFT_MOUTH_M ** 2
             for p in nogo:                                      # open sky seen here: keep well away
                 q = np.asarray(p, dtype=float)
                 free &= ((xs - q[0]) ** 2)[:, None, None] + ((ys - q[1]) ** 2)[None, :, None] > NOGO_R ** 2
+        else:
+            shaft_ok = np.ones(free.shape, dtype=bool)
         near = binary_dilation(occ, structure=np.ones((3, 3, 3), dtype=bool)) & free
         low = np.zeros_like(free)
         for k in range(1, LOW_VOX + 1):
@@ -230,7 +260,26 @@ class Planner:
             ok &= np.linalg.norm(ctr - p, axis=1) > BLACKLIST_R
 
         goal_node, kind = None, None
-        if mode == "goal":
+        self.shaft_top = None
+        if want_shaft:
+            # A shaft: a reachable voxel near our level with SHAFT_FREE_VOX or more free voxels stacked straight
+            # above it, the stack ending in unknown (the way goes on up) rather than in mapped rock (a ceiling).
+            run = np.zeros(free.shape, dtype=np.int32)
+            for z in range(free.shape[2] - 2, -1, -1):
+                run[:, :, z] = np.where(free[:, :, z], run[:, :, z + 1] + 1, 0)
+            zi = np.arange(free.shape[2])[None, None, :]
+            top = np.minimum(zi + run, free.shape[2] - 1)
+            ends_unknown = ~occ[np.arange(free.shape[0])[:, None, None], np.arange(free.shape[1])[None, :, None], top]
+            shaft = (run >= SHAFT_FREE_VOX) & ends_unknown & ~near & shaft_ok
+            zl = np.abs(loc[:, 2] - s_loc[2]) <= 2
+            cand_s = ok & shaft.flat[cells] & zl & (dist <= SHAFT_MAX_COST)
+            if cand_s.any():
+                run_m = run.flat[cells] * res
+                score_s = dist - 2.0 * run_m
+                goal_node = int(np.flatnonzero(cand_s)[np.argmin(score_s[cand_s])])
+                kind = "shaft"
+                self.shaft_top = float(ctr[goal_node, 2] + run_m[goal_node])
+        if goal_node is None and mode == "goal":
             gp = np.asarray(goal_point, dtype=float)
             dg = np.linalg.norm(ctr - gp, axis=1)
             at_goal = ok & (dg <= GOAL_R)
@@ -272,8 +321,9 @@ class Planner:
                 score = dist
             else:
                 gp = np.asarray(goal_point, dtype=float)
-                score = (np.linalg.norm((ctr - gp)[:, :2], axis=1) + LAMBDA * dist
-                         + Z_GOAL_W * np.abs(ctr[:, 2] - pos[2]) + LOW_GOAL_M * low.flat[cells])
+                dxy = np.linalg.norm((ctr - gp)[:, :2], axis=1)
+                score = (np.sqrt(dxy ** 2 + (DZ_W * (ctr[:, 2] - gp[2])) ** 2) + LAMBDA * dist
+                         + LOW_GOAL_M * low.flat[cells])
             # what each filter leaves (reachable voxels only), for diagnosing an empty choice
             self.last = {"reason": "", "reachable": int(reach.sum()),
                          "frontier_any": int((ok & fr.flat[cells]).sum()),
@@ -377,6 +427,8 @@ class Team1Nav(Agent):
         self.track = []              # (t, pos) every 0.5 s, for backing off
         self.visited = []            # every 1 m flown, the whole flight: frontiers near these are blind spots
         self.nogo = []               # spots where GPS came through inside the cave (open sky = out of course)
+        self.shaft = None            # the shaft being climbed: {"xy", "bottom", "t"}
+        self.shafts = []             # shafts climbed (xy, bottom, top): the way home goes down the same ones
         self.covered_pos = None      # last position with no GPS (rock overhead), to flee back to
         self.staging = None if info.get("staging_box") is None else np.asarray(info["staging_box"], dtype=float)
         self.crumbs = []             # every CRUMB_STEP m on the way in
@@ -487,11 +539,11 @@ class Team1Nav(Agent):
             self.track = self.track[-60:]
         if not self.visited or np.linalg.norm(obs.pos - self.visited[-1]) >= 1.0:
             self.visited.append(obs.pos.copy())
-        if self.state in ("ENTRANCE", "SEEK", "APPROACH", "BACKOFF") and self.prev_state != "RETURN" \
+        if self.state in ("ENTRANCE", "SEEK", "APPROACH", "BACKOFF", "CLIMB") and self.prev_state != "RETURN" \
                 and (not self.crumbs or np.linalg.norm(obs.pos - self.crumbs[-1]) >= CRUMB_STEP):
             self.crumbs.append(obs.pos.copy())
         corr = self.gps.update(obs.t, obs.pos, obs.gps)
-        if self.state in ("ENTRANCE", "SEEK", "BACKOFF") and self.survivor is None:
+        if self.state in ("ENTRANCE", "SEEK", "BACKOFF", "CLIMB") and self.survivor is None:
             self.look_for_survivor(obs)
 
         # Open sky inside the cave: a GPS fix comes only with no rock straight up, and outside the
@@ -530,8 +582,16 @@ class Team1Nav(Agent):
             self.set_state("APPROACH", obs.t, "survivor seen")
             return self.step_approach(obs, corr)
         aim = self.target + [0.0, 0.0, HOVER_Z]
-        near_target = np.linalg.norm((aim - obs.pos)[:2]) < max(GOAL_R + 1.0, self.target_err)
-        if self.plan is not None and self.plan.kind != "goal" and np.linalg.norm(self.goal - obs.pos) < GOAL_R:
+        near_target = (np.linalg.norm((aim - obs.pos)[:2]) < max(GOAL_R + 1.0, self.target_err)
+                       and abs(aim[2] - obs.pos[2]) < 4.0)           # not from the level below
+        if self.plan is not None and self.plan.kind == "shaft":
+            off = self.goal - obs.pos
+            if np.linalg.norm(off[:2]) < 0.7 and abs(off[2]) < 1.0:
+                self.shaft = {"xy": self.goal[:2].copy(), "bottom": float(obs.pos[2]), "t": obs.t}
+                self.set_state("CLIMB", obs.t, f"under a shaft at ({self.goal[0]:.0f}, {self.goal[1]:.0f}), "
+                               f"free up to ~{self.planner.shaft_top or 0:.0f} m")
+                return self.step_climb(obs, corr)
+        elif self.plan is not None and self.plan.kind != "goal" and np.linalg.norm(self.goal - obs.pos) < GOAL_R:
             self.avoid.append(np.asarray(self.goal))   # reached a frontier that stays a frontier (blind spots): drop it
             self.pp = None
         if self.need_plan(obs):
@@ -540,7 +600,8 @@ class Team1Nav(Agent):
                 if ok:
                     self.plan.kind = "search"
             else:
-                ok = self.replan(obs, aim)
+                # the survivor's level is well above ours: a shaft up, if one is in reach, before any frontier
+                ok = self.replan(obs, aim, want_shaft=aim[2] - obs.pos[2] > SHAFT_DZ)
             if not ok and self.pp is None:
                 return Command(vel=np.zeros(3), yaw_rate=0.4)       # nothing to go to yet: turn and look
         if self.pp is None:
@@ -553,6 +614,47 @@ class Team1Nav(Agent):
         if self.plan is not None and self.plan.kind == "search":
             return Command(vel=v, yaw_rate=0.5)                       # sweep the detector around
         return Command(vel=v, yaw_rate=self.yaw_cmd(obs, look))
+
+    def step_climb(self, obs, corr):
+        """Up a shaft: hold its centre, rise at V_CLIMB, the height rules of the planner off. Stop when
+        a way on opens to the side at this height (and we are SIDE_OPEN_MIN above the bottom), when the
+        survivor's level is reached, or when rising stalls (rock above, felt: mapped so)."""
+        sh = self.shaft
+        if not hasattr(self, "climb_ref") or self.climb_ref[0] < sh["t"]:
+            self.climb_ref = (obs.t, float(obs.pos[2]))           # stall check: height at the last check
+            self.climb_side_t = obs.t
+        z, bottom = float(obs.pos[2]), sh["bottom"]
+        done = None
+        if z >= self.target[2] + HOVER_Z - 0.5:
+            done = "at the survivor's level"
+        elif obs.t - self.climb_ref[0] >= CLIMB_STALL_S:
+            if z - self.climb_ref[1] < 0.15:
+                # rising stalled: rock right above, in the LiDAR's blind cone. Map it, drop this shaft.
+                k = self.map.keys_of(obs.pos[None] + [0.0, 0.0, 0.75])
+                self.map._add(k, 10.0, -2.0, 3.5)
+                self.avoid.append(np.r_[sh["xy"], bottom])
+                done = f"stopped rising at z {z:.1f} (rock above)"
+            self.climb_ref = (obs.t, z)
+        if done is None and z - bottom >= SIDE_OPEN_MIN and obs.t - self.climb_side_t >= 1.0:
+            self.climb_side_t = obs.t
+            aim = self.target + [0.0, 0.0, HOVER_Z]
+            p = self.planner.plan(obs.pos, aim, avoid=self.avoid, mouth=self.entrance_route[-1],
+                                  visited=np.array(self.visited) if self.visited else None, nogo=self.nogo)
+            if p is not None and abs(p.goal[2] - z) < SIDE_OPEN_DZ and np.linalg.norm(p.goal[:2] - sh["xy"]) >= 3.0:
+                done = f"way on to the side at z {z:.1f}"
+        if done is not None:
+            sh["top"] = z
+            self.shafts.append(dict(sh))
+            self.set_state("SEEK", obs.t, f"shaft climbed {z - bottom:.1f} m: {done}")
+            return Command(vel=np.zeros(3))
+        v = np.zeros(3)
+        v[:2] = np.clip(CLIMB_HOLD_KP * (sh["xy"] - obs.pos[:2]), -0.5, 0.5)
+        v[2] = min(V_CLIMB, V_MAX_Z)
+        # rock mapped close overhead: no climbing into it
+        above = self.map.values(self.map.keys_of(obs.pos[None] + np.c_[np.zeros(3), np.zeros(3), [0.5, 1.0, 1.5]]))
+        if (above > OCC_T).any():
+            v[2] = 0.0
+        return Command(vel=v, yaw_rate=0.4)                           # turn: the LiDAR sweeps the shaft's walls
 
     def step_backoff(self, obs, corr):
         done = np.linalg.norm(self.backoff_to - obs.pos) < 0.5 or obs.t - self.backoff_t > BACKOFF_S
