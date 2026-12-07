@@ -94,6 +94,12 @@ LOW_GOAL_M = 3.0      # ... and score this much worse as goals. The course needs
                       # in a tall chamber (seed 0, t=611 s) the drone sank from 3.9 to 2.3 m toward floor-level
                       # frontiers and the ceiling went out of that 30 m (no GPS there: rock within 200 m)
 YAW_RATE_MAX = 0.8    # rad/s
+V_MAX = 2.0           # m/s horizontal: the speeds the control module was checked at (route flights averaged
+                      # 1.9-2.0 m/s); at the airframe's 3 m/s seeds 0 and 2 broke on rock at 2.1 and 2.5 m/s
+V_MAX_Z = 0.6         # m/s climb/descent: the LiDAR cannot see above ~33 deg, so climbing steeply the braking
+                      # check sees nothing; seed 2 rose at 1.6 m/s into a sloping ceiling and broke (t=287.5 s)
+# ---- viewer: the map goes out every DEBUG_EVERY ticks at a phase cavesim.run's replay history skips
+DEBUG_EVERY, DEBUG_PHASE, DEBUG_MAX_PTS = 20, 5, 15000
 # ---- homing
 GPS_TAU = 5.0         # s: averaging time of the GPS - odometry offset
 GPS_MIN_S = 3.0       # s of fixes before the offset is used at all
@@ -131,6 +137,7 @@ class Planner:
     def __init__(self, vmap: OccupancyMap, staging_box=None):
         self.map = vmap
         self.res = vmap.res
+        self.last = {}            # diagnostics of the latest plan (why it failed, what each filter left)
         self.staging = None if staging_box is None else np.asarray(staging_box, dtype=float)
 
     def plan(self, pos, goal_point, mode="goal", avoid=(), search_center=None, search_r=None, prefer=None,
@@ -191,6 +198,7 @@ class Planner:
                     if best is None or np.linalg.norm(d) < np.linalg.norm(best - s_loc):
                         best = q
             if best is None:
+                self.last = {"reason": "start not in usable free space"}
                 return None
             s_loc = best
 
@@ -207,6 +215,7 @@ class Planner:
                 w.append(np.linalg.norm(off) * res * 0.5 * (cost[a][both] + cost[b][both])
                          * (1.0 + Z_COST * (off[2] != 0)))
         if not ia:
+            self.last = {"reason": "no free voxels linked"}
             return None
         n = len(cells)
         G = coo_matrix((np.concatenate(w), (np.concatenate(ia), np.concatenate(ib))), shape=(n, n)).tocsr()
@@ -265,7 +274,14 @@ class Planner:
                 gp = np.asarray(goal_point, dtype=float)
                 score = (np.linalg.norm((ctr - gp)[:, :2], axis=1) + LAMBDA * dist
                          + Z_GOAL_W * np.abs(ctr[:, 2] - pos[2]) + LOW_GOAL_M * low.flat[cells])
+            # what each filter leaves (reachable voxels only), for diagnosing an empty choice
+            self.last = {"reason": "", "reachable": int(reach.sum()),
+                         "frontier_any": int((ok & fr.flat[cells]).sum()),
+                         "frontier_off_rock": int((ok & open_fr.flat[cells]).sum()),
+                         "frontier_fresh": int((ok & (fr | face).flat[cells] & fresh).sum()),
+                         "candidates": int(cand.sum())}
             if not cand.any():
+                self.last["reason"] = "no frontier candidate"
                 return None
             goal_node, kind = int(np.flatnonzero(cand)[np.argmin(score[cand])]), "frontier"
             if prefer is not None:
@@ -372,6 +388,11 @@ class Team1Nav(Agent):
         self.hold_t = None
         self.last_t = None
         self.events = []
+        self.prev_goal = None
+        # diagnostics: plans made, failures by reason (with what each filter left), goal changes
+        self.stats = {"plans": 0, "fails": {}, "fail_log": [], "goal_switches": 0, "goal_flipbacks": 0,
+                      "kinds": {}, "backoffs": 0}
+        self._dbg_tick, self._ticks = -1, 0
 
     # ------------------------------------------------------------------ helpers
     def set_state(self, s, t, why=""):
@@ -383,7 +404,7 @@ class Team1Nav(Agent):
 
     def follow(self, obs, path):
         if self.pp is None:
-            self.pp = PurePursuit(path, self.vmax[0], self.vmax[2])
+            self.pp = PurePursuit(path, min(self.vmax[0], V_MAX), min(self.vmax[2], V_MAX_Z))
         else:
             self.pp.set_path(path)
 
@@ -416,6 +437,7 @@ class Team1Nav(Agent):
                 break
         if self.goal is not None:
             self.avoid.append(np.asarray(self.goal))
+        self.stats["backoffs"] += 1
         self.backoff_to, self.backoff_t = back, obs.t
         self.resume = self.state
         self.set_state("BACKOFF", obs.t, why)
@@ -426,8 +448,20 @@ class Team1Nav(Agent):
                               mouth=self.entrance_route[-1], visited=np.array(self.visited) if self.visited else None,
                               nogo=self.nogo, **kw)
         self.last_plan_t = obs.t
+        st = self.stats
+        st["plans"] += 1
         if p is None:
+            why = self.planner.last.get("reason", "?")
+            st["fails"][why] = st["fails"].get(why, 0) + 1
+            if len(st["fail_log"]) < 200:
+                st["fail_log"].append((round(obs.t, 1), self.state, np.round(obs.pos, 1).tolist(), dict(self.planner.last)))
             return False
+        if self.goal is not None and np.linalg.norm(p.goal - self.goal) > 3.0:
+            st["goal_switches"] += 1
+            if self.prev_goal is not None and np.linalg.norm(p.goal - self.prev_goal) < 3.0:
+                st["goal_flipbacks"] += 1                  # back to the goal before last: flip-flopping
+            self.prev_goal = np.asarray(self.goal)
+        st["kinds"][p.kind] = st["kinds"].get(p.kind, 0) + 1
         if self.goal is None or np.linalg.norm(p.goal - self.goal) > 1.0:
             self.best_d, self.best_t = None, obs.t        # a new goal: progress is measured afresh
         self.plan, self.goal = p, p.goal
@@ -445,6 +479,7 @@ class Team1Nav(Agent):
         if obs.pos is None:
             return Command(land=True)
         self.last_t = obs.t
+        self._ticks += 1
         if obs.lidar_ranges is not None:
             self.map.integrate(*sweep_in_odom(obs))
         if not self.track or obs.t - self.track[-1][0] >= 0.5:
@@ -473,7 +508,7 @@ class Team1Nav(Agent):
                     self.avoid.append(np.asarray(self.goal))
             away = self.covered_pos - obs.pos
             n = np.linalg.norm(away)
-            v = np.zeros(3) if n < 1e-6 else away / n * min(self.vmax[0], 3.0 * n + 1.0)
+            v = np.zeros(3) if n < 1e-6 else away / n * min(V_MAX, 3.0 * n + 1.0)
             return Command(vel=v)
 
         handler = getattr(self, "step_" + self.state.lower())
@@ -620,11 +655,23 @@ class Team1Nav(Agent):
         return Command(vel=v, yaw_rate=self.yaw_cmd(obs, carrot - obs.pos))
 
     def debug(self):
-        d = {"mode": self.state}
+        """Viewer: planned path (white line), current goal (white point: the target frontier, or the
+        survivor / return leg end), the agent's rock voxels ("지도" checkbox), and the state."""
+        kind = "" if self.plan is None else f" {self.plan.kind}"
+        g = "" if self.goal is None else f" -> ({self.goal[0]:.0f}, {self.goal[1]:.0f}, {self.goal[2]:.1f})"
+        d = {"mode": f"{self.state}{kind}{g} | plans {self.stats['plans']} fails {sum(self.stats['fails'].values())} "
+                     f"switches {self.stats['goal_switches']}"}
         if self.pp is not None:
             d["path"] = self.pp.path[self.pp.segment():].tolist()
         if self.goal is not None:
             d["goal"] = np.asarray(self.goal).tolist()
+        if self._ticks % DEBUG_EVERY == DEBUG_PHASE and self._dbg_tick != self._ticks:
+            self._dbg_tick = self._ticks
+            keys = self.map.occupied_keys()
+            if len(keys) > DEBUG_MAX_PTS:
+                keys = keys[np.linspace(0, len(keys) - 1, DEBUG_MAX_PTS).astype(int)]
+            if len(keys):
+                d["map"] = self.map.centers(keys).astype(np.float32).round(2).tolist()
         return d
 
 
