@@ -60,8 +60,13 @@ COVER_NBR = 4         # voxels (2 m): "rock mapped above" counts the columns thi
                       # agents/planner.py, its COLUMN): straight up is the LiDAR's blind cone, so inside a
                       # shaft the rock above shows only in the shaft's walls
 # ---- vertical shafts (the survivor's level is ~18 m up a shaft on rescue_easy)
+LEVEL_XY = 80.0       # m: height to the target only matters this close to it horizontally. Farther off, frontiers
+                      # are scored flat (height relative to the drone, weight 1) and no shafts are looked for:
+                      # with the target's height in the score from the start, the drone climbed into the first
+                      # chambers' ceilings and took them for shafts (seed 0: 261 m from the survivor at 400 s)
 SHAFT_DZ = 5.0        # m: the target this much higher than the drone makes shafts worth looking for
-SHAFT_FREE_VOX = 6    # voxels (3 m): free straight above the flight level for a column to count as a shaft...
+SHAFT_FREE_VOX = 12   # voxels (6 m): free straight above the flight level for a column to count as a shaft
+                      # (3 m let tall chamber ceilings in: the blind cone above leaves them ending in unknown)...
 SHAFT_MAX_COST = 40.0 # ... reachable for at most this path cost
 SHAFT_MOUTH_M = 10.0  # m: no shafts this close (horizontally) to the cave mouth
 V_CLIMB = 0.5         # m/s up a shaft (below V_MAX_Z: wall turbulence, ceiling effect)
@@ -156,7 +161,7 @@ class Planner:
         self.staging = None if staging_box is None else np.asarray(staging_box, dtype=float)
 
     def plan(self, pos, goal_point, mode="goal", avoid=(), search_center=None, search_r=None, prefer=None,
-             cave_only=True, mouth=None, visited=None, nogo=(), want_shaft=False):
+             cave_only=True, mouth=None, visited=None, nogo=(), want_shaft=False, dz_w=DZ_W):
         """mode "goal": reach goal_point if reachable, else the best frontier toward it.
         mode "search": the nearest reachable frontier within search_r of search_center.
         prefer: the current goal; kept while it scores within HYST_M of the best.
@@ -322,7 +327,7 @@ class Planner:
             else:
                 gp = np.asarray(goal_point, dtype=float)
                 dxy = np.linalg.norm((ctr - gp)[:, :2], axis=1)
-                score = (np.sqrt(dxy ** 2 + (DZ_W * (ctr[:, 2] - gp[2])) ** 2) + LAMBDA * dist
+                score = (np.sqrt(dxy ** 2 + (dz_w * (ctr[:, 2] - gp[2])) ** 2) + LAMBDA * dist
                          + LOW_GOAL_M * low.flat[cells])
             # what each filter leaves (reachable voxels only), for diagnosing an empty choice
             self.last = {"reason": "", "reachable": int(reach.sum()),
@@ -599,8 +604,11 @@ class Team1Nav(Agent):
                 ok = self.replan(obs, aim, mode="search", search_center=aim, search_r=self.target_err + SEARCH_R)
                 if ok:
                     self.plan.kind = "search"
+            elif np.linalg.norm((aim - obs.pos)[:2]) > LEVEL_XY:
+                # far off: score frontiers flat (height relative to our own), no shafts
+                ok = self.replan(obs, np.r_[aim[:2], obs.pos[2]], dz_w=1.0)
             else:
-                # the survivor's level is well above ours: a shaft up, if one is in reach, before any frontier
+                # near: the survivor's level counts; well above ours, a shaft up before any frontier
                 ok = self.replan(obs, aim, want_shaft=aim[2] - obs.pos[2] > SHAFT_DZ)
             if not ok and self.pp is None:
                 return Command(vel=np.zeros(3), yaw_rate=0.4)       # nothing to go to yet: turn and look
@@ -743,8 +751,10 @@ class Team1Nav(Agent):
         if np.linalg.norm(err) < LAND_R and speed < LAND_V:
             self.hold_t = obs.t if self.hold_t is None else self.hold_t
             if obs.t - self.hold_t >= LAND_HOLD_S:
-                print(f"[team1_nav] t={obs.t:.1f}s over the base ({np.linalg.norm(err):.2f} m by GPS-corrected odometry, "
-                      f"correction {np.linalg.norm(corr):.2f} m), landing")
+                if not getattr(self, "landing_said", False):
+                    self.landing_said = True
+                    print(f"[team1_nav] t={obs.t:.1f}s over the base ({np.linalg.norm(err):.2f} m by GPS-corrected "
+                          f"odometry, correction {np.linalg.norm(corr):.2f} m), landing")
                 return Command(land=True)
         else:
             self.hold_t = None
