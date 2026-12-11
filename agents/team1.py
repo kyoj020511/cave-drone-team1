@@ -50,7 +50,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 from cavesim.api import PILOT, Agent, Command, body_rotation
-from agents.team1_pid import KD, KI, KP, PID, slide, speed_limit
+from agents.team1_pid import KD, KI, KP, PID, flight_band, slide, speed_limit
 
 # ---- map
 VOXEL = 0.5           # m, map resolution
@@ -112,6 +112,25 @@ SEEK_R = 12.0         # m from info["target"]: look toward it
 SEARCH_R = 15.0       # m around info["target"]: turn round, slow down, and cover the reachable voxels
 SEARCH_GAP = 4.0      # m: a voxel this close to a breadcrumb counts as searched
 SEARCH_SPEED = 1.2    # m/s horizontal limit while searching
+NEAR_WALL = ([0.4, 1.2], [0.8, 3.0])   # (m to the nearest rock sideways, m/s): horizontal speed cap
+#                       (seeds 7, 9 at target error 20: 2.35 m/s along a wall 0.24 m off, broke at 2.0 m/s).
+#                       This and the other wall / floor guards below only run with target_error_m > 0: with
+#                       the exact survivor position the drone keeps to the passages it was tuned on (10/10),
+#                       and the guards cost 26-30 s a lap there (v11 seeds 0, 1 at error 0).
+ESCAPE_R, ESCAPE_V, ESCAPE_TAN = 0.45, 0.5, 0.3   # rock closer than ESCAPE_R m sideways: leave it at
+#                       ESCAPE_V m/s, along it <= ESCAPE_TAN (v10 seed 0 at target error 20 hung 0.24 m
+#                       off a wall for 2 s, wall turbulence threw it in at 2.4 m/s)
+ESCAPE_MAP_R = 0.5    # m: a mapped rock voxel centre this close sideways also triggers it (blind < 0.3 m)
+ESCAPE_LOOK = 1.0     # m: rock this close sideways sets the way out
+ESCAPE_DZ = 0.5       # m up / down: rock at flight level
+ESCAPE_Z = 0.3        # m/s up / down at most while leaving a wall (1.5 m/s up while grinding, v11 seed 0)
+OPEN_FLOOR, OPEN_CLIMB = 2.5, 0.5   # m rangefinder, m/s: over a floor with no roof mapped within
+#                       COVER_M, keep this high (v10 seed 1: out of course at the foot of the shaft
+#                       with the odometry 4.9 m off; the rangefinder does not drift)
+W_SHELL = 3.0         # weight of target_gap in choosing a frontier with target_error_m > 0 (W_GOAL 1.0: v13 seed 1
+#                       turned back 24 m from the survivor for the near frontiers of a side chamber, rescue at 410 s)
+SHELL_W = 9.0         # m each side of the sphere of radius target_error_m round info["target"]
+#                       searched when the position is that far off (detector 6 m + drift)
 REACH_R = 2.0         # m from the detected survivor: reached (rescue: 3 m)
 HOVER_Z = 1.0         # m above the survivor
 APPROACH_T = 30.0     # s: give up on a survivor not reached by then
@@ -340,6 +359,8 @@ class Team1Agent(Agent):
         super().__init__(drone_id, n_drones, info)
         self.base = np.array(info["base"], dtype=float)
         self.target = np.array(info["target"], dtype=float)
+        # The survivor is exactly this far from info["target"], in a random direction (sim.py).
+        self.terr = float(info.get("target_error_m") or 0.0)
         self.staging = info.get("staging_box")
         lo = np.minimum(self.base, self.target) - MARGIN
         hi = np.maximum(self.base, self.target) + MARGIN
@@ -454,6 +475,12 @@ class Team1Agent(Agent):
                 print(f"[team1] t={obs.t:.1f} s: stuck {dist:.1f} m from the goal, dropping it")
                 self.black.append(self.goal.copy())
                 self.path = None
+                # Restart the stall clock; on the way back skip the breadcrumb (the blacklist does not
+                # apply there, so the same one came back and this fired every tick: 197 times in 36 s,
+                # each a replan, on seed 1 at target error 20).
+                self.best, self.best_t = None, obs.t
+                if self.mode == "return":
+                    self.crumb_i += 1
         # No goal in reach (holding): retry only every HOLD_REPLAN_T; each try can cost ~2 s
         # (window x2), and replanning every tick froze the drone (seed 6: step median 2.2 s).
         holding = self.path is None and self.hold_at is not None
@@ -555,6 +582,15 @@ class Team1Agent(Agent):
         if self.mode == "return":
             # The farthest of the next few breadcrumbs that the map has a path to.
             back = self.crumbs[::-1]
+            # Skip loops of the way in: if a breadcrumb further down the list than CRUMB_AHEAD is
+            # already reachable in this plan, jump to it (seed 1 at target error 20 flew back through
+            # a 40 s detour into a side chamber, 12 crumbs ahead only cover 24 m).
+            reach = np.flatnonzero(np.isfinite(plan.dist))
+            if len(reach) and self.crumb_i < len(back):
+                dd, _ = cKDTree(plan.points(reach)).query(np.array(back[self.crumb_i:]), distance_upper_bound=1.5)
+                ok = np.flatnonzero(np.isfinite(dd))
+                if len(ok) and ok[-1] > CRUMB_AHEAD:
+                    self.crumb_i += int(ok[-1]) - CRUMB_AHEAD
             d = [np.linalg.norm(c - obs.pos) for c in back[self.crumb_i:self.crumb_i + CRUMB_AHEAD]]
             if d:
                 self.crumb_i += int(np.argmin(d))                 # the nearest one: passed those before it
@@ -568,7 +604,7 @@ class Team1Agent(Agent):
         near_t = plan.reachable_near(self.target + [0.0, 0.0, HOVER_Z], 3.0)
         if near_t is not None and self.near_target_t is None:
             cand.append(near_t)
-        if np.linalg.norm(obs.pos - self.target) < SEARCH_R + 5.0:
+        if self.target_gap(obs.pos[None])[0] < self.search_r() + 5.0:
             cand.extend(self.search_points(plan))
         cand = np.array(cand, dtype=int)
         if len(cand) == 0:
@@ -588,7 +624,7 @@ class Team1Agent(Agent):
         if not keep.any():
             return None
         cand, pts, current = cand[keep], pts[keep], current[keep]
-        score = plan.dist[cand] + W_GOAL * np.linalg.norm(pts - self.target, axis=1)
+        score = plan.dist[cand] + (W_GOAL if self.terr <= 0 else W_SHELL) * self.target_gap(pts)
         # Keep to the current goal while it is still a candidate, unless another is clearly better.
         score = score - SWITCH * current
         return int(cand[np.argmin(score)])
@@ -612,7 +648,7 @@ class Team1Agent(Agent):
         yet passed within SEARCH_GAP of. With odometry off by 7-9 m the survivor is not where the
         map says (seed 8 hovered 8-16 m from it for 100 s; seed 4 passed it at 6 m)."""
         P = plan.points(np.arange(plan.n))
-        idx = np.flatnonzero(np.isfinite(plan.dist) & (np.linalg.norm(P - self.target, axis=1) < SEARCH_R)
+        idx = np.flatnonzero(np.isfinite(plan.dist) & (self.target_gap(P) < self.search_r())
                              & (plan.clear[tuple(plan.cells.T)] >= FRONT_CLEAR))
         if len(idx) and self.crumbs:
             d, _ = cKDTree(np.array(self.crumbs)).query(P[idx])
@@ -620,7 +656,74 @@ class Team1Agent(Agent):
         return idx[::max(1, len(idx) // 400)]
 
     def searching(self, obs):
-        return self.mode == "explore" and np.linalg.norm(obs.pos - self.target) < SEARCH_R
+        return self.mode == "explore" and self.target_gap(obs.pos[None])[0] < self.search_r()
+
+    def target_gap(self, P):
+        """How far points are from where the survivor can be: from info["target"] itself, or with
+        target_error_m > 0 from the sphere of that radius round it (the survivor is on it; aiming at
+        the centre put the search 20 m off, and the centre can be inside rock)."""
+        d = np.linalg.norm(np.asarray(P, dtype=float) - self.target, axis=1)
+        return d if self.terr <= 0 else np.abs(d - self.terr)
+
+    def escape_wall(self, obs, v, band):
+        """Last word on the command next to rock: away from it at ESCAPE_V, along it at ESCAPE_TAN
+        or less, up / down at ESCAPE_Z or less. The LiDAR sees nothing closer than 0.3 m and the
+        frame is 0.2 m wide, so the rock the drone touches is not in the sweep (v11 seed 0 at target
+        error 20 ground along a wall for 3 s, 'away from the returns' pushed it in, broke at 2.7 m/s):
+        the direction comes from the map's rock around the drone as well as the sweep."""
+        r = np.linalg.norm(band[:, :2], axis=1) if len(band) else np.zeros(0)
+        map_rock = self.rock_near(obs.pos)
+        dm = np.linalg.norm(map_rock[:, :2], axis=1) if len(map_rock) else np.zeros(0)
+        if not ((r < ESCAPE_R).any() or (dm < ESCAPE_MAP_R).any()):
+            return v
+        P = np.vstack([band[r < ESCAPE_LOOK, :2], map_rock[dm < ESCAPE_LOOK + VOXEL, :2]])
+        d = np.linalg.norm(P, axis=1)
+        keep = d > 1e-3
+        if not keep.any():
+            return v
+        n = -(P[keep] / d[keep, None] ** 3).sum(0)                # 1/d^2, away from the rock
+        if np.linalg.norm(n) < 1e-9:
+            return v
+        n /= np.linalg.norm(n)
+        v = v.copy()
+        out = float(v[:2] @ n)
+        tan = v[:2] - out * n
+        h = np.linalg.norm(tan)
+        if h > ESCAPE_TAN:
+            tan *= ESCAPE_TAN / h
+        v[:2] = tan + ESCAPE_V * n
+        v[2] = float(np.clip(v[2], -ESCAPE_Z, ESCAPE_Z))
+        return v
+
+    def rock_near(self, pos):
+        """Mapped rock voxel centres within ESCAPE_LOOK + 1 voxel sideways and ESCAPE_DZ up / down,
+        relative to pos."""
+        m = self.map
+        ijk, ok = m.index([pos])
+        if not ok[0]:
+            return np.zeros((0, 3))
+        i, j, k = ijk[0]
+        a, c = int(np.ceil(ESCAPE_LOOK / m.res)) + 1, int(np.ceil(ESCAPE_DZ / m.res))
+        lo = np.maximum([i - a, j - a, k - c], 0)
+        sub = m.L[lo[0]:i + a + 1, lo[1]:j + a + 1, lo[2]:k + c + 1] > OCC_T
+        idx = np.argwhere(sub)
+        if not len(idx):
+            return np.zeros((0, 3))
+        P = m.center(idx + lo) - pos
+        return P[np.abs(P[:, 2]) < ESCAPE_DZ]
+
+    def open_overhead(self, obs):
+        """No rock mapped within COVER_M straight over the drone (within COVER_XY)."""
+        m = self.map
+        ijk, ok = m.index([obs.pos])
+        if not ok[0]:
+            return False
+        i, j, k = ijk[0]
+        r, n = int(np.ceil(COVER_XY / m.res)), int(COVER_M / m.res)
+        return not (m.L[max(i - r, 0):i + r + 1, max(j - r, 0):j + r + 1, k + 1:k + 1 + n] > OCC_T).any()
+
+    def search_r(self):
+        return SEARCH_R if self.terr <= 0 else SHELL_W
 
     def look_dir(self, obs):
         if self.searching(obs):
@@ -638,6 +741,10 @@ class Team1Agent(Agent):
         vxy = min(self.vmax[0], speed_limit(obs, error))
         if self.searching(obs):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
+        # speed_limit only looks ahead; rock beside the drone also counts (wall turbulence).
+        band = flight_band(obs) if self.terr > 0 else np.zeros((0, 3))
+        if len(band):
+            vxy = min(vxy, float(np.interp(np.linalg.norm(band[:, :2], axis=1).min(), *NEAR_WALL)))
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
         h = np.linalg.norm(v[:2])
         if h > vxy:
@@ -645,11 +752,23 @@ class Team1Agent(Agent):
         up, down = self.vertical_limits(obs)
         v[2] = float(np.clip(v[2], -down, up))
         v = slide(obs, v)
+        if self.terr > 0:
+            v = self.guard(obs, v, band)
         aim = (goal if look is None else look) - obs.pos
         want = np.arctan2(aim[1], aim[0])
         turn = (want - obs.yaw + np.pi) % (2 * np.pi) - np.pi
         yaw_rate = float(np.clip(1.5 * turn, -0.8, 0.8)) if np.hypot(*aim[:2]) > 0.5 else 0.0
         return Command(vel=v, yaw_rate=yaw_rate)
+
+    def guard(self, obs, v, band):
+        """With the survivor position off (target_error_m > 0) the drone goes where it was not
+        tuned: off rock it cannot see, and up off a floor under open sky (out of course)."""
+        v = self.escape_wall(obs, v, band)
+        if self.mode in ("explore", "return") and self.open_overhead(obs):          # in the cave only
+            rd = getattr(obs, "range_down", np.inf)
+            if np.isfinite(rd) and rd < OPEN_FLOOR:
+                v[2] = max(v[2], OPEN_CLIMB)
+        return v
 
     def vertical_limits(self, obs):
         """Climb / sink speed limits from the gap to rock above / below. The speed limit of
