@@ -77,6 +77,8 @@ FRONT_CLEAR = 1.0     # m from rock a frontier needs
 SWITCH = 5.0          # score margin a new goal must win by to replace the current one
 GOAL_R = 1.0          # m: goal reached
 LOOKAHEAD = 2.5       # m along the path: the point the PID flies to
+FF_BRAKE = 1.0        # m/s^2: along a path, slow so as to stop at its end (unknown space beyond)
+FF_TURN_MIN = 0.3     # share of the speed kept when the way on turns 90 deg or more from the motion
 STALL_T = 6.0         # s without getting STALL_GAIN closer to the goal: blacklist it
 STALL_GAIN = 0.3
 BLACK_R = 2.5         # m around a blacklisted goal
@@ -463,7 +465,7 @@ class Team1Agent(Agent):
             return self.fly_to(obs, self.hold_at if self.hold_at is not None else obs.pos, dt,
                                look=obs.pos + [np.cos(obs.yaw + 1), np.sin(obs.yaw + 1), 0])  # turn, look
         self.hold_at = None
-        return self.fly_to(obs, self.carrot(obs.pos), dt, look=self.look_dir(obs))
+        return self.fly_to(obs, self.carrot(obs.pos), dt, look=self.look_dir(obs), along=True)
 
     # ================================================================== localization
     def corrected(self, obs):
@@ -632,13 +634,33 @@ class Team1Agent(Agent):
         return self.carrot(obs.pos)
 
     # ================================================================== flight
-    def fly_to(self, obs, goal, dt, look=None):
-        """PID to a point, with the speed limit and wall sliding of agents.team1_pid."""
+    def path_left(self, pos):
+        """m along the path from the point nearest pos to its end."""
+        path = self.path
+        i = int(np.argmin(np.linalg.norm(path - pos, axis=1)))
+        return float(np.linalg.norm(path[i] - pos) + np.linalg.norm(np.diff(path[i:], axis=0), axis=1).sum())
+
+    def fly_to(self, obs, goal, dt, look=None, along=False):
+        """PID to a point, with the speed limit and wall sliding of agents.team1_pid.
+        along=True (goal = the carrot on self.path): fly toward the carrot at the allowed speed
+        itself (feed-forward). The PID alone settles at KP x LOOKAHEAD / (1 + KD) ~ 2.1 m/s however
+        open the passage is: measured on seeds 0 and 5, 42-69 % of the lap went at 1.5-2.1 m/s that
+        way. The allowed speed is still capped by rock ahead, by the stop at the path's end and
+        by how far the way on turns from the current motion."""
         error = goal - obs.pos
         vxy = min(self.vmax[0], speed_limit(obs, error))
         if self.searching(obs):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
+        h = np.linalg.norm(v[:2])
+        if along and self.path is not None and np.linalg.norm(error[:2]) > 0.3:
+            u = error[:2] / np.linalg.norm(error[:2])
+            s = min(vxy, np.sqrt(2.0 * FF_BRAKE * max(self.path_left(obs.pos) - 0.5, 0.0)))
+            vh = np.asarray(obs.vel, dtype=float)[:2]
+            if np.linalg.norm(vh) > 0.5:
+                s *= max(FF_TURN_MIN, float(u @ vh) / np.linalg.norm(vh))
+            if s > h:                                             # only ever faster than the PID
+                v[:2] = u * s
         h = np.linalg.norm(v[:2])
         if h > vxy:
             v[:2] *= vxy / h
