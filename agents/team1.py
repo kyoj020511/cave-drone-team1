@@ -79,6 +79,11 @@ GOAL_R = 1.0          # m: goal reached
 LOOKAHEAD = 2.5       # m along the path: the point the PID flies to
 FF_BRAKE = 1.0        # m/s^2: along a path, slow so as to stop at its end (unknown space beyond)
 FF_TURN_MIN = 0.3     # share of the speed kept when the way on turns 90 deg or more from the motion
+FF_STEEP = 0.6        # rise / run of the way to the carrot above which the PID alone flies (~31 deg): the
+                      # LiDAR sees no higher than ~33 deg, so a fast climb runs blind into a sloping roof
+                      # (seed 1, t=13 s: 2.0 m/s across while rising 1.2-1.8 m/s, broke at 2.1 m/s)
+FF_WALL_S = 0.5       # s: the rock-ahead limit used is the lowest of this long. Rock ahead between the
+                      # lite LiDAR's rings comes and goes, the limit flicked 0.8 <-> 2.7 m/s tick to tick
 STALL_T = 6.0         # s without getting STALL_GAIN closer to the goal: blacklist it
 STALL_GAIN = 0.3
 BLACK_R = 2.5         # m around a blacklisted goal
@@ -653,9 +658,12 @@ class Team1Agent(Agent):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
         h = np.linalg.norm(v[:2])
-        if along and self.path is not None and np.linalg.norm(error[:2]) > 0.3:
-            u = error[:2] / np.linalg.norm(error[:2])
-            s = min(vxy, np.sqrt(2.0 * FF_BRAKE * max(self.path_left(obs.pos) - 0.5, 0.0)))
+        self.wall_hist = [w for w in getattr(self, "wall_hist", []) if obs.t - w[0] < FF_WALL_S] + [(obs.t, vxy)]
+        run = np.linalg.norm(error[:2])
+        if along and self.path is not None and run > 0.3 and abs(error[2]) < FF_STEEP * run:
+            u = error[:2] / run
+            s = min(min(w for _, w in self.wall_hist),
+                    np.sqrt(2.0 * FF_BRAKE * max(self.path_left(obs.pos) - 0.5, 0.0)))
             vh = np.asarray(obs.vel, dtype=float)[:2]
             if np.linalg.norm(vh) > 0.5:
                 s *= max(FF_TURN_MIN, float(u @ vh) / np.linalg.norm(vh))
