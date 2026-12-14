@@ -82,7 +82,11 @@ FF_TURN_MIN = 0.3     # share of the speed kept when the way on turns 90 deg or 
 FF_STEEP = 0.6        # rise / run of the way to the carrot above which the PID alone flies (~31 deg): the
                       # LiDAR sees no higher than ~33 deg, so a fast climb runs blind into a sloping roof
                       # (seed 1, t=13 s: 2.0 m/s across while rising 1.2-1.8 m/s, broke at 2.1 m/s)
-FF_WALL_S = 0.5       # s: the rock-ahead limit used is the lowest of this long. Rock ahead between the
+CLIMB_VZ = 0.5        # m/s up (commanded or measured): climbing ...
+CLIMB_V3 = 1.8        # ... and then the horizontal speed is cut so the 3D speed stays under this. Seeds
+                      # 1 and 5 broke at 2.0-2.1 m/s on the rise behind the mouth (x~20), 2.0 m/s across
+                      # while rising 1.2-1.6 m/s
+FF_WALL_S = 0.5      # s: the rock-ahead limit used is the lowest of this long. Rock ahead between the
                       # lite LiDAR's rings comes and goes, the limit flicked 0.8 <-> 2.7 m/s tick to tick
 STALL_T = 6.0         # s without getting STALL_GAIN closer to the goal: blacklist it
 STALL_GAIN = 0.3
@@ -674,6 +678,14 @@ class Team1Agent(Agent):
             v[:2] *= vxy / h
         up, down = self.vertical_limits(obs)
         v[2] = float(np.clip(v[2], -down, up))
+        # Climbing, the roof ahead is above what the LiDAR sees: keep the whole speed (rising
+        # included, as measured) under CLIMB_V3, a margin below the 2.0 m/s that breaks the frame.
+        vz_now = max(float(v[2]), float(np.asarray(obs.vel, dtype=float)[2]))
+        if vz_now > CLIMB_VZ:
+            cap = np.sqrt(max(CLIMB_V3 ** 2 - vz_now ** 2, 0.25))
+            h = np.linalg.norm(v[:2])
+            if h > cap:
+                v[:2] *= cap / h
         v = slide(obs, v)
         aim = (goal if look is None else look) - obs.pos
         want = np.arctan2(aim[1], aim[0])
