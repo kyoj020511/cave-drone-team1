@@ -130,6 +130,13 @@ GPS_RATE = 0.3        # m/s the applied correction may move
 LAND_R = 0.4          # m (corrected) over the base ...
 LAND_V = 0.25         # m/s ... and slower than this ...
 LAND_HOLD_S = 1.0     # s ... for this long: land
+# ---- safety: go home while the battery and the clock still allow it
+RET_MARGIN = 1.5      # go home when battery (or time) left < this x what the way home is estimated to take
+V_RET_EST = 1.0       # m/s: average speed along the breadcrumbs on the way home, re-planning and backing off
+                      # included (a guess on the slow side; see the "home budget" prints at RETURN)
+T_LAND_EST = 30.0     # s: from the mouth over the base and down
+BUDGET_EVERY = 1.0    # s between checks
+LOOP_R = 1.5          # m: a crumb this close to an earlier one closes a loop (cut from the budget estimate)
 
 N26 = np.array([[i, j, k] for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1) if (i, j, k) != (0, 0, 0)])
 HALF13 = N26[[tuple(d) > (0, 0, 0) for d in N26]]          # one of each opposite pair
@@ -447,6 +454,9 @@ class Team1Nav(Agent):
         self.staging = None if info.get("staging_box") is None else np.asarray(info["staging_box"], dtype=float)
         self.crumbs = []             # every CRUMB_STEP m on the way in
         self.crumb_i = 0             # return: progress along the reversed crumbs
+        self.route = []              # the crumbs with loops erased: how far home really is (budget estimate)
+        self.route_len = [0.0]       # m along self.route up to each point
+        self.budget_t = -1e9
         self.survivor = None
         self.seen_t = None
         self.backoff_to, self.backoff_t = None, 0.0
@@ -555,6 +565,7 @@ class Team1Nav(Agent):
             self.visited.append(obs.pos.copy())
         if self.state in ("ENTRANCE", "SEEK", "APPROACH", "BACKOFF", "CLIMB") and self.prev_state != "RETURN" \
                 and (not self.crumbs or np.linalg.norm(obs.pos - self.crumbs[-1]) >= CRUMB_STEP):
+            self.add_route_point(obs.pos)
             self.crumbs.append(obs.pos.copy())
         corr = self.gps.update(obs.t, obs.pos, obs.gps)
         if self.state in ("ENTRANCE", "SEEK", "BACKOFF", "CLIMB") and self.survivor is None:
@@ -577,8 +588,60 @@ class Team1Nav(Agent):
             v = np.zeros(3) if n < 1e-6 else away / n * min(V_MAX, 3.0 * n + 1.0)
             return Command(vel=v)
 
+        if self.state in ("SEEK", "CLIMB", "APPROACH", "BACKOFF") and self.prev_state != "RETURN" \
+                and obs.t - self.budget_t >= BUDGET_EVERY:
+            self.budget_t = obs.t
+            why = self.out_of_budget(obs)
+            if why:
+                self.start_return(obs, why)
+                return self.step_return(obs, corr)
+
         handler = getattr(self, "step_" + self.state.lower())
         return handler(obs, corr)
+
+    # ------------------------------------------------------------------ safety
+    def add_route_point(self, p):
+        """Loop-erased crumbs: back within LOOP_R of an earlier point, the loop since then is cut off."""
+        p = np.asarray(p, dtype=float).copy()
+        if len(self.route) > 2:
+            d = np.linalg.norm(np.asarray(self.route[:-2]) - p, axis=1)
+            k = np.flatnonzero(d < LOOP_R)
+            if len(k):
+                del self.route[k[0] + 1:]
+                del self.route_len[k[0] + 1:]
+        if self.route:
+            self.route_len.append(self.route_len[-1] + float(np.linalg.norm(p - self.route[-1])))
+        self.route.append(p)
+
+    def home_need(self, obs):
+        """(seconds, battery fraction) the way home is estimated to take: the loop-erased crumbs at V_RET_EST."""
+        tail = float(np.linalg.norm(obs.pos - self.route[-1])) if self.route else 0.0
+        t = (self.route_len[-1] + tail) / V_RET_EST + T_LAND_EST
+        drain = (1.0 + 0.3 * (V_RET_EST / self.vmax[0]) ** 2) / float(self.info.get("hover_endurance_s", 1200.0))
+        return t, t * drain
+
+    def out_of_budget(self, obs):
+        """Reason to give up the search and go home now, or ''."""
+        t_need, bat_need = self.home_need(obs)
+        t_left = float(self.info.get("mission_time_s", 1200.0)) - obs.t
+        if obs.battery is not None and obs.battery < RET_MARGIN * bat_need:
+            return f"battery {obs.battery:.2f} < {RET_MARGIN} x {bat_need:.2f} needed to get home"
+        if t_left < RET_MARGIN * t_need:
+            return f"time left {t_left:.0f} s < {RET_MARGIN} x {t_need:.0f} s needed to get home"
+        return ""
+
+    def start_return(self, obs, why):
+        self.crumbs.append(obs.pos.copy())
+        self.home_path = np.array(self.crumbs[::-1])
+        self.crumb_cum = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(self.home_path, axis=0), axis=1))]
+        self.crumb_i = 0
+        self.avoid = []
+        t_need, bat_need = self.home_need(obs)
+        self.set_state("RETURN", obs.t, why)
+        print(f"[team1_nav] t={obs.t:.1f}s home budget: {self.crumb_cum[-1]:.0f} m of crumbs, "
+              f"{self.route_len[-1]:.0f} m loop-erased, est {t_need:.0f} s / "
+              f"battery {bat_need:.2f}; have battery {obs.battery:.2f}, time "
+              f"{float(self.info.get('mission_time_s', 1200.0)) - obs.t:.0f} s")
 
     # ------------------------------------------------------------------ states
     def step_entrance(self, obs, corr):
@@ -708,11 +771,7 @@ class Team1Nav(Agent):
             self.seen_t = obs.t
             print(f"[team1_nav] t={obs.t:.1f}s survivor seen {np.linalg.norm(rel):.1f} m away")
         if np.linalg.norm(rel) < REACH_R and self.state == "APPROACH":
-            self.crumbs.append(obs.pos.copy())
-            self.home_path = np.array(self.crumbs[::-1])
-            self.crumb_cum = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(self.home_path, axis=0), axis=1))]
-            self.avoid = []
-            self.set_state("RETURN", obs.t, f"survivor reached ({np.linalg.norm(rel):.1f} m)")
+            self.start_return(obs, f"survivor reached ({np.linalg.norm(rel):.1f} m)")
 
     def step_return(self, obs, corr):
         hp = self.home_path
