@@ -50,7 +50,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 from cavesim.api import PILOT, Agent, Command, body_rotation
-from agents.team1_pid import KD, KI, KP, PID, flight_band, slide, speed_limit
+from agents.team1_pid import KD, KI, KP, PID, PUSH, SLIDE_R, SLOW, flight_band, slide, speed_limit
 
 # ---- map
 VOXEL = 0.5           # m, map resolution
@@ -68,7 +68,7 @@ HOLD_REPLAN_T = 3.0   # s between plans while no goal is in reach
 CLEAR_MIN = 0.7       # m from a rock voxel centre: flyable
 CLEAR_PREF = 1.5      # m: closer than this to rock costs extra ...
 CLEAR_K = 3.0         # ... up to (1 + CLEAR_K) x the length at CLEAR_MIN
-W_GOAL = 1.0          # weight of the straight distance to the survivor in choosing a frontier
+W_GOAL = 3.0          # v19r8: 3 as W_SHELL (te explored ~70 m further by t=100 s); weight of the straight distance to the survivor in choosing a frontier
                       # (1: path cost + straight-line rest, the A* estimate of the whole way)
 GOAL_MIN = 3.0        # m: frontiers closer than this are not worth a plan
 FRONT_FRAC = 0.3      # share of unknown voxels within 1 m (5x5x5) a frontier needs: open unknown
@@ -87,6 +87,11 @@ COVER_M, COVER_XY = 28.0, 0.5   # m: rock mapped this close straight overhead (c
 COVER_DROP = 1.0      # m: goals lower than this below the drone are checked for open sky
 OPEN_RUN = 4.0        # m mapped free straight overhead: known tall open space
 SLOW_Z = ((0.6, 0.2), (3.0, 1.5))   # (m gap to roof or floor, m/s): climb / sink limit ramps between these
+BRAKE_A = (1.5, 1.0)  # m/s^2 (target error 0, > 0): along a path, slow down for its end (v19r5: 1.5 cost te20 +14 s)
+CRUISE_TURN = (1.5, 1.0)  # m/s (target error 0, > 0): path speed with the carrot 90 deg or more off
+CRUISE_MIN = 0.3      # m: the carrot this far off at least before flying at path speed
+OVER_WALL = 0.6       # m: ... only this close to rock (v19r5: braking everywhere cost time)
+OVER_V, OVER_DV, OVER_K = 1.6, 0.3, 1.0  # m/s: flying this much faster than commanded (wall gusts), push back
 STEEP = 0.8           # tan of the elevation above which a LiDAR return counts as roof / floor (~39 deg)
 # ---- localization (scan to map)
 LOC_T = 0.5           # s between alignments
@@ -113,6 +118,17 @@ SEARCH_R = 15.0       # m around info["target"]: turn round, slow down, and cove
 SEARCH_GAP = 4.0      # m: a voxel this close to a breadcrumb counts as searched
 SEARCH_SPEED = 1.2    # m/s horizontal limit while searching
 NEAR_WALL = ([0.4, 1.2], [0.8, 3.0])   # (m to the nearest rock sideways, m/s): horizontal speed cap
+WALL_XY = ([0.3, 0.7], [1.0, 3.0])   # (m to rock sideways, m/s): horizontal cap on every command, also at
+                      # target error 0 (v18 std seed 18 broke a frame at 2.5 m/s, 0.24 m off a wall)
+WALL_Z = ([0.25, 0.45], [0.3, 1.5])  # (m to rock sideways, m/s): climb / sink cap grinding a wall
+SELF_R = 0.4          # m: returns this close, ahead of the way the drone moves, are its own body
+SELF_COS, SELF_V = 0.3, 0.3   # (cos to the velocity, m/s): flying 2 m/s, 3-10 returns at 0.24-0.35 m
+#                       straight ahead came every ~0.8 s in open space (rays fired early in the sweep
+#                       hit the frame that moved on); they slowed every limiter and went into the map
+SIDE_K = 2             # the 3rd-nearest remembered return: lone returns (rotor dust, noise) do not count
+SIDE_MEM = 5          # scans: rock beside the drone is remembered this long (close rock drops out)
+WALL_XY_BAND = 0.3    # m up / down: rock at flight level for WALL_XY (v18p te seed 2: -0.56 m/s returning)
+WALL_Z_BAND = 0.3     # m up / down: rock at flight level for WALL_Z
 #                       (seeds 7, 9 at target error 20: 2.35 m/s along a wall 0.24 m off, broke at 2.0 m/s).
 #                       This and the other wall / floor guards below only run with target_error_m > 0: with
 #                       the exact survivor position the drone keeps to the passages it was tuned on (10/10),
@@ -139,6 +155,15 @@ CRUMB_STEP = 2.0      # m between breadcrumbs on the way in
 CRUMB_AHEAD = 12      # breadcrumbs looked ahead on the way back
 GIVE_UP_T = 750.0     # s: no survivor by then -> fly home anyway
 LAND_R = 1.0          # m: GPS distance to the base at which to land
+LAND_V = 0.3          # v19r10: land() sinks at 0.5 m/s and only counts touchdown under 0.6 m/s in all; m/s: slower than this sideways before landing (v21 std seed 5 began at 1.9 m/s and
+                      # came down outside the 3 m home radius)
+LAND_H = 0.3          # v19r10 (std 18, te 8 slid 2-3 m in the land() phase from 1 m): m by the rangefinder: descend holding position by GPS, hand over to land this low
+LAND_R_SINK = 1.5     # m by GPS: sink toward the pad this close
+PRESS_V, TOUCH_H = 1.0, 0.10   # m/s down below LAND_H; m by the rangefinder: on the floor
+SINK_MIN = 0.4        # m/s: sink at least this fast to LAND_H (ground effect: 0.15 g lift within 0.6 m)
+HOLD_K, HOLD_V = 0.6, 0.6   # GPS hold over the pad: m/s per m off, cap m/s
+SINK_K, SINK_V = 0.8, (0.25, 1.2)   # sink speed (m/s) per m above LAND_H, clipped
+LAND_R_GO = 1.0       # m: and this close to the base by GPS (v21d te seed 2 began 0.9 m off, drifted 2.4 m)
 
 # The 13 "positive" neighbour offsets; with their mirror images, all 26.
 OFFSETS = [o for o in np.ndindex(3, 3, 3)]
@@ -172,6 +197,13 @@ class VoxelMap:
         v = self.L.flat[flat].astype(np.int16) + step
         self.L.flat[flat] = np.clip(v, L_MIN, L_MAX).astype(np.int8)
 
+    def _add_flat(self, flat, step):
+        """As _add, for unique flat indices."""
+        if len(flat) == 0:
+            return
+        v = self.L.flat[flat].astype(np.int16) + step
+        self.L.flat[flat] = np.clip(v, L_MIN, L_MAX).astype(np.int8)
+
     def update(self, origin, hits, t=0.0):
         """One sweep at time t: origin (3,) and returns (N, 3), both in the map frame."""
         if len(hits) == 0:
@@ -187,12 +219,12 @@ class VoxelMap:
         free = origin + u[ray] * (k * self.res / 2)[:, None]
         hit_ijk, hit_ok = self.index(hits)
         free_ijk, free_ok = self.index(free)
-        hit_flat = set(np.ravel_multi_index(hit_ijk[hit_ok].T, self.shape).tolist())
+        hit_flat = np.unique(np.ravel_multi_index(hit_ijk[hit_ok].T, self.shape))
         if free_ok.any():
-            ff = np.ravel_multi_index(free_ijk[free_ok].T, self.shape)
-            keep = ~np.isin(ff, list(hit_flat))                    # a voxel hit this sweep is not air
-            self._add(free_ijk[free_ok][keep], MISS)
-        self._add(hit_ijk[hit_ok], HIT)
+            ff = np.unique(np.ravel_multi_index(free_ijk[free_ok].T, self.shape))   # each voxel once
+            ff = ff[~np.isin(ff, hit_flat, assume_unique=True)]   # a voxel hit this sweep is not air
+            self._add_flat(ff, MISS)
+        self._add_flat(hit_flat, HIT)
         rock = hit_ijk[hit_ok]
         rock = rock[self.L[tuple(rock.T)] > OCC_T] // BLOCK
         if len(rock):
@@ -354,16 +386,79 @@ class Plan:
         return self.points(np.array(out[::-1]))
 
 
+def no_self_hits(obs):
+    """obs.lidar without the drone's own frame (see SELF_R)."""
+    L = np.asarray(obs.lidar, dtype=float)
+    v = np.asarray(obs.vel, dtype=float)
+    sp = float(np.linalg.norm(v))
+    if len(L) == 0 or sp < SELF_V:
+        return L
+    r = np.linalg.norm(L, axis=1)
+    close = np.flatnonzero(r < SELF_R)
+    if len(close) == 0:
+        return L
+    P = L[close] @ body_rotation(obs.roll, obs.pitch, obs.yaw).T
+    ahead = (P @ v) / (r[close] * sp) > SELF_COS
+    return np.delete(L, close[ahead], axis=0)
+
+
+def kth(r, k):
+    """k-th smallest of r (0-based), the largest if r is shorter."""
+    k = min(k, len(r) - 1)
+    return float(np.partition(r, k)[k])
+
+
+def speed_limit_k(obs, direction):
+    """team1_pid.speed_limit on the 3rd-nearest return ahead: a lone return (rotor dust within 2 m
+    near the floor, noise) slowed every leg (v18x seed 2: -0.6 m/s mean while exploring)."""
+    if len(obs.lidar) == 0 or np.linalg.norm(direction[:2]) < 1e-6:
+        return SLOW[1][1]
+    pts = flight_band(obs)
+    u = direction[:2] / np.linalg.norm(direction[:2])
+    r = np.linalg.norm(pts[:, :2], axis=1)
+    ahead = pts[:, :2] @ u > 0.5 * r
+    if not ahead.any():
+        return SLOW[1][1]
+    (d0, v0), (d1, v1) = SLOW
+    return float(np.interp(kth(r[ahead], SIDE_K), [d0, d1], [v0, v1]))
+
+
+def slide_pts(pts, v):
+    """team1_pid.slide on given flight-level points: drop the part of v into near rock, push off."""
+    if len(pts) == 0:
+        return v
+    r = np.linalg.norm(pts[:, :2], axis=1)
+    near = r < SLIDE_R
+    if not near.any():
+        return v
+    w = (SLIDE_R - r[near])[:, None]
+    n = (pts[near, :2] / r[near, None] * w).sum(0)
+    n /= np.linalg.norm(n) + 1e-9
+    v = v.copy()
+    into = v[:2] @ n
+    if into > 0:
+        v[:2] -= into * n
+    v[:2] -= PUSH * (SLIDE_R - r[near].min()) * n
+    return v
+
+
 class Team1Agent(Agent):
     def __init__(self, drone_id, n_drones, info):
         super().__init__(drone_id, n_drones, info)
+        self.side_mem = []
+        self.over_t = None
+        self.rd_last = np.inf
+        self.press_n = 0
         self.base = np.array(info["base"], dtype=float)
         self.target = np.array(info["target"], dtype=float)
         # The survivor is exactly this far from info["target"], in a random direction (sim.py).
         self.terr = float(info.get("target_error_m") or 0.0)
         self.staging = info.get("staging_box")
-        lo = np.minimum(self.base, self.target) - MARGIN
-        hi = np.maximum(self.base, self.target) + MARGIN
+        # The survivor is up to terr off info["target"], up or down too: the map has to reach that far
+        # (te seed 1 at z 20 with info["target"] at z 1.8: the map stopped at z 21.8, the ledge to the
+        # survivor at z 23 was outside it and the drone searched the floor until 610 s).
+        lo = np.minimum(self.base, self.target) - MARGIN - [0.0, 0.0, self.terr]
+        hi = np.maximum(self.base, self.target) + MARGIN + [0.0, 0.0, self.terr]
         self.map = VoxelMap(lo, hi)
         self.mount = np.array(info["lidar_mount"], dtype=float)
         route = np.array(info["entrance_route"] or [info["entrance"]], dtype=float).reshape(-1, 3)
@@ -402,6 +497,7 @@ class Team1Agent(Agent):
     def step(self, obs):
         if obs.landed:
             return Command()
+        obs = replace(obs, lidar=no_self_hits(obs))
         self.raw_pos = np.asarray(obs.pos, dtype=float).copy()
         if self.mode != "entrance" and obs.t - self.loc_t >= LOC_T:
             self.loc_t = obs.t
@@ -450,11 +546,39 @@ class Team1Agent(Agent):
 
         if self.mode == "home" or (self.mode == "return" and self.update_homing(obs)):
             error = self.base - (obs.pos + np.r_[self.gps_off, 0.0])
-            if np.linalg.norm(error[:2]) < LAND_R:
+            rd = getattr(obs, "range_down", None)
+            rd = float(rd) if rd is not None and np.isfinite(rd) else np.inf
+            if np.isfinite(rd):
+                self.rd_last = rd
+            elif self.rd_last < LAND_H:
+                rd = 0.0                                          # under the rangefinder's minimum: on the floor
+            over = np.linalg.norm(error[:2]) < LAND_R_GO
+            if np.linalg.norm(error[:2]) > LAND_R_SINK or self.over_t is None:
+                self.over_t = obs.t
+            vh = np.linalg.norm(np.asarray(obs.vel[:2], float))
+            # On the floor: pressed down yet not sinking, two ticks running (v19r13 te 6 landed at
+            # rd 0.11 still 3 cm up; land() then floated it 0.4 m up and about for 7 s).
+            self.press_n = self.press_n + 1 if rd < TOUCH_H and abs(float(obs.vel[2])) < 0.15 else 0
+            if over and ((self.press_n >= 2 and vh < LAND_V) or (obs.t - self.over_t > 15.0 and vh < 2 * LAND_V)):
                 print(f"[team1] t={obs.t:.1f} s: over the base by GPS, landing")
                 self.landing = True
                 return Command(land=True)
             self.update_homing(obs)
+            if np.linalg.norm(error[:2]) < LAND_R_SINK and np.isfinite(rd):
+                # The sim's landing sinks with no hold sideways (v18s std seed 17 drifted 3 m):
+                # sink under GPS hold to LAND_H first, briskly (v18v took 15 s from 2.3 m).
+                # Plain GPS hold, not fly_to: rotor dust near the floor gave its wall logic phantom
+                # rock, and v19r10 swung +-1 m/s at 0.3 m for 15-30 s (open staging area: no rock).
+                vxy = HOLD_K * error[:2]
+                n = np.linalg.norm(vxy)
+                if n > HOLD_V:
+                    vxy *= HOLD_V / n
+                vz = -float(np.clip(SINK_K * (rd - 0.8 * LAND_H), SINK_MIN, SINK_V[1]))   # ground effect held v19r11 at 0.5 m
+                if rd < LAND_H:
+                    # land() sinks at only 0.5 m/s: ground effect held v19r12 std 4 hovering 0.1 m up for
+                    # 5 s, sliding 0.3-0.9 m/s out of the home radius. Press onto the floor first.
+                    vz = -PRESS_V
+                return Command(vel=np.r_[vxy, vz], yaw_rate=0.0)
             return self.fly_to(obs, obs.pos + error, dt)
 
         # explore / return: plan in the map, fly along the path
@@ -490,7 +614,8 @@ class Team1Agent(Agent):
             return self.fly_to(obs, self.hold_at if self.hold_at is not None else obs.pos, dt,
                                look=obs.pos + [np.cos(obs.yaw + 1), np.sin(obs.yaw + 1), 0])  # turn, look
         self.hold_at = None
-        return self.fly_to(obs, self.carrot(obs.pos), dt, look=self.look_dir(obs))
+        return self.fly_to(obs, self.carrot(obs.pos), dt, look=self.look_dir(obs),
+                           remain=self.remaining(obs.pos))   # path cruise at target error too
 
     # ================================================================== localization
     def corrected(self, obs):
@@ -635,6 +760,12 @@ class Team1Agent(Agent):
             print(f"[team1] t={obs.t:.1f} s: at the given survivor position, nothing seen yet; exploring around it")
         self.path = None                                          # plan the next one now
 
+    def remaining(self, pos):
+        """Path length from the drone to the end of the path, m."""
+        path = self.path
+        i = int(np.argmin(np.linalg.norm(path - pos, axis=1)))
+        return float(np.linalg.norm(path[i] - pos) + np.linalg.norm(np.diff(path[i:], axis=0), axis=1).sum())
+
     def carrot(self, pos):
         """The point LOOKAHEAD m along the path from where the drone is."""
         path = self.path
@@ -735,30 +866,71 @@ class Team1Agent(Agent):
         return self.carrot(obs.pos)
 
     # ================================================================== flight
-    def fly_to(self, obs, goal, dt, look=None):
+    def fly_to(self, obs, goal, dt, look=None, remain=None):
         """PID to a point, with the speed limit and wall sliding of agents.team1_pid."""
         error = goal - obs.pos
-        vxy = min(self.vmax[0], speed_limit(obs, error))
+        vxy = min(self.vmax[0], speed_limit_k(obs, error))
         if self.searching(obs):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         # speed_limit only looks ahead; rock beside the drone also counts (wall turbulence).
         band = flight_band(obs) if self.terr > 0 else np.zeros((0, 3))
         if len(band):
-            vxy = min(vxy, float(np.interp(np.linalg.norm(band[:, :2], axis=1).min(), *NEAR_WALL)))
+            vxy = min(vxy, float(np.interp(kth(np.linalg.norm(band[:, :2], axis=1), SIDE_K), *NEAR_WALL)))
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
+        if remain is not None and np.linalg.norm(error[:2]) > CRUISE_MIN:
+            # Along a path: toward the carrot at the speed limit, braking for the path's end and turns
+            # (the PID on a carrot 2.5 m ahead flew ~1.5 m/s). Side caps below still apply.
+            u = error[:2] / np.linalg.norm(error[:2])
+            speed = min(vxy, float(np.sqrt(2.0 * BRAKE_A[self.terr > 0] * remain)))
+            vh = np.asarray(obs.vel[:2], dtype=float)
+            if np.linalg.norm(vh) > 0.5:
+                cos = float(vh @ u) / np.linalg.norm(vh)
+                speed = min(speed, float(np.interp(cos, [0.0, 0.9], [CRUISE_TURN[self.terr > 0], vxy])))
+            v[:2] = u * max(speed, float(np.linalg.norm(v[:2])))
         h = np.linalg.norm(v[:2])
         if h > vxy:
             v[:2] *= vxy / h
         up, down = self.vertical_limits(obs)
         v[2] = float(np.clip(v[2], -down, up))
-        v = slide(obs, v)
+        side = self.side_points(obs)                              # rock beside the drone, last scans
+        dwall = np.inf
+        v = slide(obs, v)                                         # this scan only: remembered rock stalled v18u-z
+        if len(side):
+            r = np.linalg.norm(side[:, :2], axis=1)
+            level = np.abs(side[:, 2]) < WALL_XY_BAND             # not floor / roof under or over the drone
+            wall = float(np.interp(kth(r[level], SIDE_K), *WALL_XY)) if level.any() else WALL_XY[1][1]
+            dwall = kth(r[level], SIDE_K) if level.any() else np.inf
+            h = np.linalg.norm(v[:2])
+            if h > wall:
+                v[:2] *= wall / h
+            near = r[np.abs(side[:, 2]) < WALL_Z_BAND]
+            if len(near):
+                vz = float(np.interp(kth(near, SIDE_K), *WALL_Z))
+                v[2] = float(np.clip(v[2], -vz, vz))
         if self.terr > 0:
             v = self.guard(obs, v, band)
+        vh = np.asarray(obs.vel[:2], dtype=float)              # v19r3 std 12: 1 m/s asked, gusts 2.4 m/s
+        if np.linalg.norm(vh) > OVER_V and np.linalg.norm(vh) > np.linalg.norm(v[:2]) + OVER_DV and dwall < OVER_WALL and self.terr <= 0:
+            v[:2] = v[:2] - OVER_K * (vh - v[:2])
+            h = np.linalg.norm(v[:2])
+            if h > self.vmax[0]:
+                v[:2] *= self.vmax[0] / h
         aim = (goal if look is None else look) - obs.pos
         want = np.arctan2(aim[1], aim[0])
         turn = (want - obs.yaw + np.pi) % (2 * np.pi) - np.pi
         yaw_rate = float(np.clip(1.5 * turn, -0.8, 0.8)) if np.hypot(*aim[:2]) > 0.5 else 0.0
         return Command(vel=v, yaw_rate=yaw_rate)
+
+    def side_points(self, obs):
+        """Flight-level rock of the last SIDE_MEM scans, relative to the drone now (odom frame).
+        A wall nearer than the LiDAR's 0.3 m start drops in and out scan to scan."""
+        pos = np.asarray(obs.pos, float)
+        cur = flight_band(obs)
+        cur = cur[np.linalg.norm(cur[:, :2], axis=1) < 2.0] if len(cur) else np.zeros((0, 3))
+        self.side_mem.append(cur + pos)
+        del self.side_mem[:-SIDE_MEM]
+        pts = np.concatenate(self.side_mem) - pos
+        return pts[np.abs(pts[:, 2]) < 0.6]
 
     def guard(self, obs, v, band):
         """With the survivor position off (target_error_m > 0) the drone goes where it was not
