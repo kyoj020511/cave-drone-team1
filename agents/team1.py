@@ -50,7 +50,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 from cavesim.api import PILOT, Agent, Command, body_rotation
-from agents.team1_pid import KD, KI, KP, PID, slide, speed_limit
+from agents.team1_pid import KD, KI, KP, PID, SLOW, flight_band, slide, speed_limit
 
 # ---- map
 VOXEL = 0.5           # m, map resolution
@@ -88,6 +88,9 @@ CLIMB_V3 = 1.8        # ... and then the horizontal speed is cut so the 3D speed
                       # while rising 1.2-1.6 m/s
 FF_WALL_S = 0.5      # s: the rock-ahead limit used is the lowest of this long. Rock ahead between the
                       # lite LiDAR's rings comes and goes, the limit flicked 0.8 <-> 2.7 m/s tick to tick
+RET_LANE = 1.0        # m: on the way back (known map, known path) only rock within this of the line of
+                      # flight counts as ahead. The +-60 deg cone of speed_limit also takes in the side
+                      # walls of a passage: 63-73 % of the return of seeds 0 and 7 went under 2 m/s so
 STALL_T = 6.0         # s without getting STALL_GAIN closer to the goal: blacklist it
 STALL_GAIN = 0.3
 BLACK_R = 2.5         # m around a blacklisted goal
@@ -214,6 +217,22 @@ class VoxelMap:
 
     def counts(self):
         return int((self.L > OCC_T).sum()), int((self.L < FREE_T).sum())
+
+
+def lane_limit(obs, direction):
+    """Horizontal speed limit from the closest rock ahead within RET_LANE of the line of flight
+    (forward distance, on the SLOW ramp of agents.team1_pid)."""
+    if len(obs.lidar) == 0 or np.linalg.norm(direction[:2]) < 1e-6:
+        return SLOW[1][1]
+    pts = flight_band(obs)[:, :2]
+    u = direction[:2] / np.linalg.norm(direction[:2])
+    fwd = pts @ u
+    side = np.abs(pts @ np.array([-u[1], u[0]]))
+    lane = (fwd > 0) & (side < RET_LANE)
+    if not lane.any():
+        return SLOW[1][1]
+    (d0, v0), (d1, v1) = SLOW
+    return float(np.interp(fwd[lane].min(), [d0, d1], [v0, v1]))
 
 
 def _pair_slices(o, shape):
@@ -684,7 +703,7 @@ class Team1Agent(Agent):
         way. The allowed speed is still capped by rock ahead, by the stop at the path's end and
         by how far the way on turns from the current motion."""
         error = goal - obs.pos
-        vxy = min(self.vmax[0], speed_limit(obs, error))
+        vxy = min(self.vmax[0], speed_limit(obs, error) if self.mode != "return" else lane_limit(obs, error))
         if self.searching(obs):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
