@@ -580,8 +580,8 @@ class Team1Agent(Agent):
             for r in (1.5, CRUMB_NEAR_FAR):
                 for j in range(end - 1, self.crumb_i - 1, -1):
                     k = plan.reachable_near(back[j], r)
-                    if k is not None:
-                        return k
+                    if k is not None and (r == 1.5 or np.linalg.norm(plan.points(k) - obs.pos) > 2.0):
+                        return k                                  # (the wider try: not the spot we are on)
             # No breadcrumb ahead lies near the map's flyable space (odometry drift moves the old
             # crumbs off the passage: seed 0 with --odom hard turned on the spot for 800 s until the
             # battery died). Go to the reachable voxel nearest the furthest crumb looked at, if
