@@ -50,7 +50,7 @@ from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
 from cavesim.api import PILOT, Agent, Command, body_rotation
-from agents.team1_pid import KD, KI, KP, PID, slide, speed_limit
+from agents.team1_pid import KD, KI, KP, PID, flight_band, slide, speed_limit
 
 # ---- map
 VOXEL = 0.5           # m, map resolution
@@ -82,7 +82,12 @@ FF_TURN_MIN = 0.3     # share of the speed kept when the way on turns 90 deg or 
 FF_STEEP = 0.6        # rise / run of the way to the carrot above which the PID alone flies (~31 deg): the
                       # LiDAR sees no higher than ~33 deg, so a fast climb runs blind into a sloping roof
                       # (seed 1, t=13 s: 2.0 m/s across while rising 1.2-1.8 m/s, broke at 2.1 m/s)
-CLIMB_VZ = 0.5        # m/s up (commanded or measured): climbing ...
+FWD_TUBE = 0.7       # m either side of the line of flight: rock in this tube is "ahead" ...
+FWD_BRAKE = 2.5       # m/s^2 ... braked for at this (the airframe manages ~4.6: 25 deg tilt) ...
+FWD_LAG = 0.3         # s ... after this long ...
+FWD_STOP = 0.8        # m ... to stop this short of it
+FWD_MIN = 0.5         # m/s: never commanded slower than this (slide() still stops it at the rock)
+CLIMB_VZ = 0.5       # m/s up (commanded or measured): climbing ...
 CLIMB_V3 = 1.8        # ... and then the horizontal speed is cut so the 3D speed stays under this. Seeds
                       # 1 and 5 broke at 2.0-2.1 m/s on the rise behind the mouth (x~20), 2.0 m/s across
                       # while rising 1.2-1.6 m/s
@@ -138,6 +143,25 @@ LAND_R = 1.0          # m: GPS distance to the base at which to land
 # The 13 "positive" neighbour offsets; with their mirror images, all 26.
 OFFSETS = [o for o in np.ndindex(3, 3, 3)]
 OFFSETS = [tuple(np.array(o) - 1) for o in OFFSETS if tuple(np.array(o) - 1) > (0, 0, 0)]
+
+
+def forward_limit(obs, u):
+    """Horizontal speed that can still stop short of the rock straight ahead along u (unit, 2D, odom
+    frame): rock at flight level inside a tube FWD_TUBE either side of the line of flight, braking at
+    FWD_BRAKE after FWD_LAG, stopping FWD_STOP short. team1_pid's limit takes the nearest return within
+    +-60 deg instead, so the side walls of a 3 m passage held the drone to ~1.9 m/s (38-48 % of the
+    way in went at that cap on seeds 0 and 5); the walls beside the path are slide()'s job."""
+    if len(obs.lidar) == 0 or not np.any(u):
+        return 3.0
+    pts = flight_band(obs)[:, :2]
+    along = pts @ u
+    lat = np.abs(pts[:, 0] * u[1] - pts[:, 1] * u[0])
+    ahead = along[(along > 0.0) & (lat < FWD_TUBE)]
+    if len(ahead) == 0:
+        return 3.0
+    room = max(float(ahead.min()) - FWD_STOP, 0.0)
+    v = np.sqrt(FWD_BRAKE ** 2 * FWD_LAG ** 2 + 2.0 * FWD_BRAKE * room) - FWD_BRAKE * FWD_LAG
+    return float(max(v, FWD_MIN))
 
 
 class VoxelMap:
@@ -689,12 +713,15 @@ class Team1Agent(Agent):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
         h = np.linalg.norm(v[:2])
-        self.wall_hist = [w for w in getattr(self, "wall_hist", []) if obs.t - w[0] < FF_WALL_S] + [(obs.t, vxy)]
         run = np.linalg.norm(error[:2])
+        u = error[:2] / run if run > 1e-6 else np.zeros(2)
+        lim_ff = min(self.vmax[0], forward_limit(obs, u))
+        if self.searching(obs):
+            lim_ff = min(lim_ff, SEARCH_SPEED)
+        self.wall_hist = [w for w in getattr(self, "wall_hist", []) if obs.t - w[0] < FF_WALL_S] + [(obs.t, lim_ff)]
         if along and self.path is not None and run > 0.3 and abs(error[2]) < FF_STEEP * run:
-            u = error[:2] / run
-            s = min(min(w for _, w in self.wall_hist),
-                    np.sqrt(2.0 * FF_BRAKE * max(self.path_left(obs.pos) - 0.5, 0.0)))
+            vxy = min(w for _, w in self.wall_hist)               # the cap below, too
+            s = min(vxy, np.sqrt(2.0 * FF_BRAKE * max(self.path_left(obs.pos) - 0.5, 0.0)))
             vh = np.asarray(obs.vel, dtype=float)[:2]
             if np.linalg.norm(vh) > 0.5:
                 s *= max(FF_TURN_MIN, float(u @ vh) / np.linalg.norm(vh))
