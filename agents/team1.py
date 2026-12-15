@@ -219,29 +219,41 @@ class VoxelMap:
         return int((self.L > OCC_T).sum()), int((self.L < FREE_T).sum())
 
 
-def lane_limit(obs, direction, vmap=None):
+DUST_R = 2.0          # m: the sim's rotor dust answers this close (dust_radius)
+
+
+def dust_free(obs, vmap):
+    """obs with the LiDAR returns within DUST_R dropped where the map has no rock in the voxel or
+    a neighbour (rotor dust, within 1 m of the floor). For the way back, over mapped rock only.
+    On seed 7's way back dust 0.2-0.35 m ahead cut the speed limit for 698 ticks, and slide()
+    took 2.96 m/s commands down to 1.08 m/s for 28 % of the return."""
+    if len(obs.lidar) == 0:
+        return obs
+    R = body_rotation(obs.roll, obs.pitch, obs.yaw)
+    near = np.flatnonzero(np.linalg.norm(obs.lidar, axis=1) < DUST_R)
+    if not len(near):
+        return obs
+    ijk, _ = vmap.index(obs.lidar[near] @ R.T + obs.pos)
+    rock = np.zeros(len(near), dtype=bool)
+    for o in np.ndindex(3, 3, 3):
+        q = np.clip(ijk + np.array(o) - 1, 0, vmap.shape - 1)
+        rock |= vmap.L[tuple(q.T)] > OCC_T
+    keep = np.ones(len(obs.lidar), dtype=bool)
+    keep[near[~rock]] = False
+    return replace(obs, lidar=obs.lidar[keep])
+
+
+def lane_limit(obs, direction):
     """Horizontal speed limit from the closest rock ahead within RET_LANE of the line of flight
-    (forward distance, on the SLOW ramp of agents.team1_pid). With vmap, a return counts only if
-    the map has rock in its voxel or a neighbour: within 1 m of the floor the rotor dust answers
-    from 0.3-2 m (sim dust_radius), and on seed 7's way back the closest return in the lane was
-    0.19-0.35 m ahead at flight level, dust, for 698 ticks."""
+    (forward distance, on the SLOW ramp of agents.team1_pid)."""
     if len(obs.lidar) == 0 or np.linalg.norm(direction[:2]) < 1e-6:
         return SLOW[1][1]
-    R = body_rotation(obs.roll, obs.pitch, obs.yaw)
-    P = obs.lidar @ R.T
-    P = P[np.abs(P[:, 2]) < 0.6]
+    pts = flight_band(obs)[:, :2]
     u = direction[:2] / np.linalg.norm(direction[:2])
-    fwd = P[:, :2] @ u
-    side = np.abs(P[:, :2] @ np.array([-u[1], u[0]]))
-    lane = np.flatnonzero((fwd > 0) & (fwd < SLOW[1][0]) & (side < RET_LANE))
-    if len(lane) and vmap is not None:
-        ijk, _ = vmap.index(P[lane] + obs.pos)
-        rock = np.zeros(len(lane), dtype=bool)
-        for o in np.ndindex(3, 3, 3):
-            q = np.clip(ijk + np.array(o) - 1, 0, vmap.shape - 1)
-            rock |= vmap.L[tuple(q.T)] > OCC_T
-        lane = lane[rock]
-    if not len(lane):
+    fwd = pts @ u
+    side = np.abs(pts @ np.array([-u[1], u[0]]))
+    lane = (fwd > 0) & (side < RET_LANE)
+    if not lane.any():
         return SLOW[1][1]
     (d0, v0), (d1, v1) = SLOW
     return float(np.interp(fwd[lane].min(), [d0, d1], [v0, v1]))
@@ -715,7 +727,12 @@ class Team1Agent(Agent):
         way. The allowed speed is still capped by rock ahead, by the stop at the path's end and
         by how far the way on turns from the current motion."""
         error = goal - obs.pos
-        vxy = min(self.vmax[0], speed_limit(obs, error) if self.mode != "return" else lane_limit(obs, error, self.map))
+        if self.mode == "return":
+            clean = dust_free(obs, self.map)
+            vxy = min(self.vmax[0], lane_limit(clean, error))
+        else:
+            clean = obs
+            vxy = min(self.vmax[0], speed_limit(obs, error))
         if self.searching(obs):
             vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
         v = self.pid.update(error, dt, obs.vel, out_limit=np.array([vxy, vxy, self.vmax[2]]))
@@ -744,7 +761,7 @@ class Team1Agent(Agent):
             h = np.linalg.norm(v[:2])
             if h > cap:
                 v[:2] *= cap / h
-        v = slide(obs, v)
+        v = slide(clean, v)
         aim = (goal if look is None else look) - obs.pos
         want = np.arctan2(aim[1], aim[0])
         turn = (want - obs.yaw + np.pi) % (2 * np.pi) - np.pi
