@@ -116,7 +116,7 @@ HAND_SPEED = 1.5      # m/s, keyboard flight (as agents.manual)
 SEEK_R = 12.0         # m from info["target"]: look toward it
 SEARCH_R = 15.0       # m around info["target"]: turn round, slow down, and cover the reachable voxels
 SEARCH_GAP = 4.0      # m: a voxel this close to a breadcrumb counts as searched
-SEARCH_SPEED = 1.2    # m/s horizontal limit while searching
+SEARCH_SPEED = (2.0, 1.2)   # m/s horizontal limit while searching, [terr > 0] (v19r22: 2.0 at target error 0, was 1.2)
 NEAR_WALL = ([0.4, 1.2], [0.8, 3.0])   # (m to the nearest rock sideways, m/s): horizontal speed cap
 WALL_XY = ([0.3, 0.7], [1.0, 3.0])   # (m to rock sideways, m/s): horizontal cap on every command, also at
                       # target error 0 (v18 std seed 18 broke a frame at 2.5 m/s, 0.24 m off a wall)
@@ -125,6 +125,7 @@ SELF_R = 0.4          # m: returns this close, ahead of the way the drone moves,
 SELF_COS, SELF_V = 0.3, 0.3   # (cos to the velocity, m/s): flying 2 m/s, 3-10 returns at 0.24-0.35 m
 #                       straight ahead came every ~0.8 s in open space (rays fired early in the sweep
 #                       hit the frame that moved on); they slowed every limiter and went into the map
+AHEAD_COS = 0.87      # v19r20, target error 0: rock this far off the heading (30 deg) caps speed (v19r19 0.8, v19r17 0.7, was 60 deg)
 SIDE_K = 2             # the 3rd-nearest remembered return: lone returns (rotor dust, noise) do not count
 SIDE_MEM = 5          # scans: rock beside the drone is remembered this long (close rock drops out)
 WALL_XY_BAND = 0.3    # m up / down: rock at flight level for WALL_XY (v18p te seed 2: -0.56 m/s returning)
@@ -408,7 +409,7 @@ def kth(r, k):
     return float(np.partition(r, k)[k])
 
 
-def speed_limit_k(obs, direction):
+def speed_limit_k(obs, direction, cos_ahead=0.5):
     """team1_pid.speed_limit on the 3rd-nearest return ahead: a lone return (rotor dust within 2 m
     near the floor, noise) slowed every leg (v18x seed 2: -0.6 m/s mean while exploring)."""
     if len(obs.lidar) == 0 or np.linalg.norm(direction[:2]) < 1e-6:
@@ -416,7 +417,7 @@ def speed_limit_k(obs, direction):
     pts = flight_band(obs)
     u = direction[:2] / np.linalg.norm(direction[:2])
     r = np.linalg.norm(pts[:, :2], axis=1)
-    ahead = pts[:, :2] @ u > 0.5 * r
+    ahead = pts[:, :2] @ u > cos_ahead * r
     if not ahead.any():
         return SLOW[1][1]
     (d0, v0), (d1, v1) = SLOW
@@ -869,9 +870,9 @@ class Team1Agent(Agent):
     def fly_to(self, obs, goal, dt, look=None, remain=None):
         """PID to a point, with the speed limit and wall sliding of agents.team1_pid."""
         error = goal - obs.pos
-        vxy = min(self.vmax[0], speed_limit_k(obs, error))
+        vxy = min(self.vmax[0], speed_limit_k(obs, error, AHEAD_COS if self.terr <= 0 else 0.5))
         if self.searching(obs):
-            vxy = min(vxy, SEARCH_SPEED)                          # time in the detector's 6 m
+            vxy = min(vxy, SEARCH_SPEED[self.terr > 0])                          # time in the detector's 6 m
         # speed_limit only looks ahead; rock beside the drone also counts (wall turbulence).
         band = flight_band(obs) if self.terr > 0 else np.zeros((0, 3))
         if len(band):
