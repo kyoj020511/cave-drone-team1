@@ -129,6 +129,9 @@ APPROACH_T = 30.0     # s: give up on a survivor not reached by then
 TARGET_T = 20.0       # s near info["target"] without a detection: explore on around it
 CRUMB_STEP = 2.0      # m between breadcrumbs on the way in
 CRUMB_AHEAD = 12      # breadcrumbs looked ahead on the way back
+CRUMB_NEAR_FAR = 3.0  # m: second try, a reachable voxel this close to a breadcrumb (odometry drift)
+CRUMB_SKIP = 4        # breadcrumbs skipped when the way back is stuck or no crumb ahead is reachable
+START_FAR = 3.0       # m: the drone's start voxel may be this far when none is within 1.5 m
 GIVE_UP_T = 750.0     # s: no survivor by then -> fly home anyway
 LAND_R = 1.0          # m: GPS distance to the base at which to land
 
@@ -262,6 +265,8 @@ class Plan:
         g = coo_matrix((np.concatenate(w), (np.concatenate(rows), np.concatenate(cols))),
                        shape=(self.n, self.n)).tocsr()
         self.start = self.nearest(pos, 1.5)
+        if self.start is None:
+            self.start = self.nearest(pos, START_FAR)          # pressed into a wall: start from further off
         if self.start is None:
             return
         self.dist, self.pred = dijkstra(g, directed=False, indices=self.start, return_predecessors=True)
@@ -452,6 +457,7 @@ class Team1Agent(Agent):
             self.anchor, self.anchor_t = obs.pos.copy(), obs.t
         elif obs.t - self.anchor_t > STAY_T and self.goal is not None:
             print(f"[team1] t={obs.t:.1f} s: no headway in {STAY_T:.0f} s, dropping the goal")
+            self.skip_crumbs()
             self.black.append(self.goal.copy())
             self.path, self.goal = None, None
             self.anchor_t = obs.t
@@ -463,6 +469,7 @@ class Team1Agent(Agent):
                 self.goal_reached(obs)
             elif obs.t - self.best_t > STALL_T:
                 print(f"[team1] t={obs.t:.1f} s: stuck {dist:.1f} m from the goal, dropping it")
+                self.skip_crumbs()
                 self.black.append(self.goal.copy())
                 self.path = None
         # No goal in reach (holding): retry only every HOLD_REPLAN_T; each try can cost ~2 s
@@ -569,10 +576,25 @@ class Team1Agent(Agent):
             d = [np.linalg.norm(c - obs.pos) for c in back[self.crumb_i:self.crumb_i + CRUMB_AHEAD]]
             if d:
                 self.crumb_i += int(np.argmin(d))                 # the nearest one: passed those before it
-            for j in range(min(self.crumb_i + CRUMB_AHEAD, len(back)) - 1, self.crumb_i - 1, -1):
-                k = plan.reachable_near(back[j], 1.5)
-                if k is not None:
-                    return k
+            end = min(self.crumb_i + CRUMB_AHEAD, len(back))
+            for r in (1.5, CRUMB_NEAR_FAR):
+                for j in range(end - 1, self.crumb_i - 1, -1):
+                    k = plan.reachable_near(back[j], r)
+                    if k is not None:
+                        return k
+            # No breadcrumb ahead lies near the map's flyable space (odometry drift moves the old
+            # crumbs off the passage: seed 0 with --odom hard turned on the spot for 800 s until the
+            # battery died). Go to the reachable voxel nearest the furthest crumb looked at, if
+            # that gets closer to it; otherwise give up on these crumbs and look further down the list.
+            if end > self.crumb_i and plan.ok:
+                aim = back[end - 1]
+                reach = np.flatnonzero(np.isfinite(plan.dist))
+                if len(reach):
+                    d = np.linalg.norm(plan.points(reach) - aim, axis=1)
+                    i = int(np.argmin(d))
+                    if d[i] < np.linalg.norm(obs.pos - aim) - 1.0:
+                        return int(reach[i])
+            self.skip_crumbs()
             return None
         # Explore: frontiers, plus the voxels around the given survivor position.
         cand = list(plan.frontiers(self.staging))
@@ -603,6 +625,11 @@ class Team1Agent(Agent):
         # Keep to the current goal while it is still a candidate, unless another is clearly better.
         score = score - SWITCH * current
         return int(cand[np.argmin(score)])
+
+    def skip_crumbs(self):
+        """On the way back and stuck: move the breadcrumb pointer on, so the next plan aims further home."""
+        if self.mode == "return":
+            self.crumb_i = min(self.crumb_i + CRUMB_SKIP, max(len(self.crumbs) - 1, 0))
 
     def goal_reached(self, obs):
         if self.mode == "explore" and np.linalg.norm(self.goal - self.target) < 4.0 and self.near_target_t is None:
