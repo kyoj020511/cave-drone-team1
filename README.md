@@ -6,7 +6,7 @@ GPS가 없는 동굴에서 드론 여러 대로 탐사하고, 목표물을 찾�
 
 **텀 프로젝트(동굴 구조, rescue_easy)는 설치한 뒤 [2. 텀 프로젝트 빠른 시작](#2-텀-프로젝트-빠른-시작)부터 보세요.** 데모 실행, 키보드 비행, PID, 경로 계획 순서로 안내합니다. 규칙과 채점은 [학생 가이드](docs/student_guide.md)에 있습니다.
 
-**Team 1:** 에이전트는 `agents/team1.py`입니다. 현재 성능, 동작 방식, 검증 결과, 개선 이력은 [Team 1 현황](docs/team1_report.md)에 정리했습니다. 여러 시드를 한 번에 검증하려면 `python tools/team1_eval.py --seeds 0-19`를 실행합니다.
+**Team 1:** 에이전트는 `agents/team1.py`(v19r42)입니다. 기본 과제는 시드 0–59에서 60/60 성공했고 랩타임 중앙값은 289.85 s입니다. `--target-error 20` 도전 과제는 시드 0–29에서 30/30 성공했습니다. 동작 방식, 검증 결과, 개선 이력은 [Team 1 현황](docs/team1_report.md)에 정리했습니다. 여러 시드를 한 번에 검증하려면 `python tools/team1_eval.py --seeds 0-59`나 `python tools/team1_eval.py --seeds 0-29 --target-error 20`을 실행합니다.
 
 학생이 작성하는 코드는 `cavesim.api.Agent`를 상속한 Python 클래스 하나이고, 드론마다 인스턴스가 하나씩 만들어집니다.
 

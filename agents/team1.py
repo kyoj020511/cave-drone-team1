@@ -83,7 +83,7 @@ BLACK_R = 2.5         # m around a blacklisted goal
 STAY_T, STAY_R = 25.0, 4.0    # s, m: never further than STAY_R from where it was STAY_T ago -> blacklist goal
 ROOF_M = 15.0         # m: a frontier needs rock this close above and below (inside the cave)
 ROOF_XY = 2.0         # m sideways: rock this close (shaft walls) also counts as above / below
-COVER_M, COVER_XY = 28.0, 0.5   # m: rock mapped this close straight overhead (course rule: 30 m)
+COVER_M, COVER_XY = 24.0, 0.5   # m: rock mapped this close straight overhead (course rule: 30 m; v19r27: was 28, te20 seed 23 out of course with the height estimate 2.4 m high)
 COVER_DROP = 1.0      # m: goals lower than this below the drone are checked for open sky
 OPEN_RUN = 4.0        # m mapped free straight overhead: known tall open space
 SLOW_Z = ((0.6, 0.2), (3.0, 1.5))   # (m gap to roof or floor, m/s): climb / sink limit ramps between these
@@ -140,8 +140,15 @@ ESCAPE_R, ESCAPE_V, ESCAPE_TAN = 0.45, 0.5, 0.3   # rock closer than ESCAPE_R m 
 ESCAPE_MAP_R = 0.5    # m: a mapped rock voxel centre this close sideways also triggers it (blind < 0.3 m)
 ESCAPE_LOOK = 1.0     # m: rock this close sideways sets the way out
 ESCAPE_DZ = 0.5       # m up / down: rock at flight level
+CONE_R, CONE_GAP, CONE_A, CONE_VMIN, CONE_VZ = 0.6, 0.6, 1.5, 0.5, 0.7   # v19r40 (te only): see cone_limit
+AIR_LOOK, AIR_GOAL, AIR_CLIMB, AIR_SINK, AIR_V = 26.0, 15.0, 18.0, 22.0, 0.5   # v19r41 (te only): m of air mapped below; see air_run (te20 seed 12 up the 32 m shaft)
+AIR_UP_LOOK, AIR_UP_GOAL, AIR_UP_CLIMB = 30.0, 25.0, 26.0   # v19r42 (te only): m of air mapped overhead (te20 seed 21, 28 out of course low under the 32 m shaft, roof 30 m up)
+ROOF_GOAL, ROOF_STOP = 1.5, 1.2   # v19r40 (te only): m, no goals / no climbing this close under rock
+ROOF_GAP, ROOF_FLOOR, ROOF_V = 0.8, 2.0, 0.8   # v19r33 (te only): m roof gap, m floor gap, m/s down. Under a
+#   roof the ceiling effect sucked the drone up at -0.2..-0.3 m/s asked; it slid up the sloped roof of the
+#   31 m chamber until no floor within 30 m (te20 seed 20 at 229.7 s, v19r30 seed 23 at 217.9 s)
 ESCAPE_Z = 0.3        # m/s up / down at most while leaving a wall (1.5 m/s up while grinding, v11 seed 0)
-OPEN_FLOOR, OPEN_CLIMB = 2.5, 0.5   # m rangefinder, m/s: over a floor with no roof mapped within
+OPEN_FLOOR, OPEN_CLIMB = 5.0, 0.5   # v19r27: was 2.5 (te20 seed 23: 29.6 m under the roof at 1.9 m); m rangefinder, m/s: over a floor with no roof mapped within
 #                       COVER_M, keep this high (v10 seed 1: out of course at the foot of the shaft
 #                       with the odometry 4.9 m off; the rangefinder does not drift)
 W_SHELL = 3.0         # weight of target_gap in choosing a frontier with target_error_m > 0 (W_GOAL 1.0: v13 seed 1
@@ -362,6 +369,24 @@ class Plan:
         bot = np.maximum(z - k, 0)
         return (cs[:, :, top] - cs[:, :, z + 1]) > 0, (cs[:, :, z] - cs[:, :, bot]) > 0
 
+    def under_roof(self, k_idx):
+        """Voxels k with rock mapped within ROOF_GOAL straight over them (3x3 columns, v19r40)."""
+        L, n = self.vmap.L, int(np.ceil(ROOF_GOAL / self.vmap.res))
+        c = self.cells[k_idx] + self.lo
+        return np.array([bool((L[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2, kz + 1:kz + 1 + n] > OCC_T).any())
+                         for i, j, kz in c], dtype=bool)
+
+    def air_above(self, k_idx):
+        """For voxels k: m of air mapped straight up (v19r42)."""
+        c = self.cells[k_idx] + self.lo
+        return np.array([air_run_up(self.vmap.L, i, j, kz) for i, j, kz in c]) * self.vmap.res
+
+    def air_below(self, k_idx):
+        """For voxels k: m of air mapped straight down (the longest run over the 3x3 columns,
+        unknown or rock ends a run)."""
+        c = self.cells[k_idx] + self.lo
+        return np.array([air_run(self.vmap.L, i, j, kz) for i, j, kz in c]) * self.vmap.res
+
     def open_sky(self, k_idx):
         """For flyable voxels k: known tall open space overhead, i.e. no rock mapped within COVER_M
         straight over them (within COVER_XY) and the OPEN_RUN m right above mapped free. The course
@@ -401,6 +426,26 @@ def no_self_hits(obs):
     P = L[close] @ body_rotation(obs.roll, obs.pitch, obs.yaw).T
     ahead = (P @ v) / (r[close] * sp) > SELF_COS
     return np.delete(L, close[ahead], axis=0)
+
+
+def air_run(L, i, j, k):
+    """Voxels of mapped air straight under (i, j, k), the most over the 3x3 columns (v19r36)."""
+    n = int(AIR_LOOK / VOXEL)
+    col = L[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2, max(k - n, 0):k][:, :, ::-1] < FREE_T
+    if col.size == 0:
+        return 0
+    run = np.where(col.all(axis=2), col.shape[2], np.argmin(col, axis=2))
+    return int(run.max())
+
+
+def air_run_up(L, i, j, k):
+    """Voxels of mapped air straight over (i, j, k), the most over the 3x3 columns (v19r42)."""
+    n = int(AIR_UP_LOOK / VOXEL)
+    col = L[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2, k + 1:k + 1 + n] < FREE_T
+    if col.size == 0:
+        return 0
+    run = np.where(col.all(axis=2), col.shape[2], np.argmin(col, axis=2))
+    return int(run.max())
 
 
 def kth(r, k):
@@ -747,6 +792,15 @@ class Team1Agent(Agent):
         low = np.flatnonzero(keep & (pts[:, 2] < obs.pos[2] - COVER_DROP))
         if len(low):
             keep[low[plan.open_sky(cand[low])]] = False
+        # v19r40, te only: not up under the roof. The ceiling effect (0.35 g within 0.8 m) held the
+        # drone to it at -0.8 m/s asked, it slid up the roof until out of course (te20 seeds 12, 16, 20).
+        if self.terr > 0 and keep.any():
+            idx = np.flatnonzero(keep)
+            keep[idx[plan.under_roof(cand[idx])]] = False
+            idx = np.flatnonzero(keep)                            # v19r41 (as v19r36): nor over tall known air
+            keep[idx[plan.air_below(cand[idx]) >= AIR_GOAL]] = False
+            idx = np.flatnonzero(keep)                            # v19r42: nor low under a tall shaft
+            keep[idx[plan.air_above(cand[idx]) >= AIR_UP_GOAL]] = False
         if not keep.any():
             return None
         cand, pts, current = cand[keep], pts[keep], current[keep]
@@ -844,6 +898,64 @@ class Team1Agent(Agent):
         P = m.center(idx + lo) - pos
         return P[np.abs(P[:, 2]) < ESCAPE_DZ]
 
+    def cone_limit(self, obs, v):
+        """3-D stop distance (v19r34, te only): every other limiter looks at rock at flight level, so
+        a climb on a slant into an overhang went unseen (te20 seed 24: 2.4 m/s across, 1.5 m/s up,
+        broke at 2.1 m/s). Rock within CONE_R of the line along the command or the drone's own
+        velocity caps the speed to stop CONE_GAP m short at CONE_A."""
+        if not len(obs.lidar):
+            return v
+        P = obs.lidar @ body_rotation(obs.roll, obs.pitch, obs.yaw).T
+        P = P[np.all(np.isfinite(P), axis=1)]
+        P = P[np.linalg.norm(P, axis=1) > SELF_R]                 # not the frame's own returns
+        if not len(P):
+            return v
+        cap = np.inf
+        for w in (np.asarray(v, dtype=float), np.asarray(obs.vel, dtype=float)):
+            n = np.linalg.norm(w)
+            if n < 0.5 or abs(w[2]) < CONE_VZ:              # v19r37: slant climbs / dives only
+                continue
+            u = w / n
+            along = P @ u
+            perp = np.linalg.norm(P - along[:, None] * u, axis=1)
+            hit = (along > 0) & (perp < CONE_R)
+            if hit.sum() > SIDE_K:
+                d = kth(along[hit], SIDE_K)
+                cap = min(cap, max(CONE_VMIN, float(np.sqrt(2.0 * CONE_A * max(d - CONE_GAP, 0.0)))))
+        n = np.linalg.norm(v)
+        if n > cap:
+            v = v * (cap / n)
+        return v
+
+    def roof_contact(self, obs):
+        """Rock within ROOF_GAP over the drone: LiDAR roof returns (steep beams) or the map's rock
+        straight over it, with a floor more than ROOF_FLOOR m below (not in a low tunnel)."""
+        gap_up, gap_dn = np.inf, np.inf
+        if len(obs.lidar):
+            P = obs.lidar @ body_rotation(obs.roll, obs.pitch, obs.yaw).T
+            P = P[np.all(np.isfinite(P), axis=1)]
+            h = np.linalg.norm(P[:, :2], axis=1)
+            up = (P[:, 2] > 0.2) & (P[:, 2] > STEEP * h)
+            dn = (P[:, 2] < -0.2) & (-P[:, 2] > STEEP * h)
+            if up.any():
+                gap_up = float(P[up, 2].min())
+            if dn.any():
+                gap_dn = float(-P[dn, 2].max())
+        rd = getattr(obs, "range_down", None)
+        if rd is not None and np.isfinite(rd):
+            gap_dn = min(gap_dn, float(rd))
+        if gap_dn < ROOF_FLOOR:
+            return False
+        if gap_up < ROOF_GAP:
+            return True
+        m = self.map
+        ijk, ok = m.index([obs.pos])
+        if not ok[0]:
+            return False
+        i, j, k = ijk[0]
+        n = int(np.ceil(ROOF_GAP / m.res))
+        return bool((m.L[max(i - 1, 0):i + 2, max(j - 1, 0):j + 2, k + 1:k + 1 + n] > OCC_T).any())
+
     def open_overhead(self, obs):
         """No rock mapped within COVER_M straight over the drone (within COVER_XY)."""
         m = self.map
@@ -892,6 +1004,8 @@ class Team1Agent(Agent):
         if h > vxy:
             v[:2] *= vxy / h
         up, down = self.vertical_limits(obs)
+        if self.terr > 0 and getattr(self, "gap_up", np.inf) < ROOF_STOP:
+            up = 0.0                                              # v19r40: stop short of the ceiling effect
         v[2] = float(np.clip(v[2], -down, up))
         side = self.side_points(obs)                              # rock beside the drone, last scans
         dwall = np.inf
@@ -937,6 +1051,19 @@ class Team1Agent(Agent):
         """With the survivor position off (target_error_m > 0) the drone goes where it was not
         tuned: off rock it cannot see, and up off a floor under open sky (out of course)."""
         v = self.escape_wall(obs, v, band)
+        v = self.cone_limit(obs, v)
+        if self.mode in ("explore", "return"):
+            ijk, ok = self.map.index([obs.pos])
+            if ok[0]:
+                air = air_run(self.map.L, *ijk[0]) * self.map.res
+                if air >= AIR_SINK:
+                    v[2] = min(v[2], -AIR_V)                      # v19r41: back down over tall air
+                elif air >= AIR_CLIMB:
+                    v[2] = min(v[2], 0.0)                         # v19r41: no higher over tall air
+                elif air_run_up(self.map.L, *ijk[0]) * self.map.res >= AIR_UP_CLIMB:
+                    v[2] = max(v[2], AIR_V)                       # v19r42: up off the foot of a tall shaft
+        if self.mode in ("explore", "return") and self.roof_contact(obs):
+            v[2] = min(v[2], -ROOF_V)                             # v19r33: off the roof, see ROOF_V
         if self.mode in ("explore", "return") and self.open_overhead(obs):          # in the cave only
             rd = getattr(obs, "range_down", np.inf)
             if np.isfinite(rd) and rd < OPEN_FLOOR:
@@ -959,6 +1086,7 @@ class Team1Agent(Agent):
                 gap_up = float(P[steep_up, 2].min())
             if steep_dn.any():
                 gap_down = float(-P[steep_dn, 2].max())
+        self.gap_up = gap_up
         rd = getattr(obs, "range_down", None)
         if rd is not None and np.isfinite(rd):
             gap_down = min(gap_down, float(rd))
