@@ -1,0 +1,185 @@
+pybullet build time: Oct 21 2025 10:47:45
+[team1] t=4.9 s: at the entrance, exploring
+[team1] t=139.3 s: stuck 10.3 m from the goal, dropping it
+[team1] t=321.8 s: stuck 4.3 m from the goal, dropping it
+[team1] t=356.8 s: stuck 1.2 m from the goal, dropping it
+t 384.8 pos [ 130.9 -150.8    6.1] chosen [ 133.8 -151.8    9.8] n_front 436 black 3 air_up 3.0 air_dn 5.0 rd 4.9
+    cand [ 141.8 -154.8    9.2] path  15.4 gap  45.0 score  150.4 roof 1 below  8.5 above  0.5 sky 0
+    cand [ 133.8 -151.8    9.8] path   5.1 gap  49.8 score  154.4 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 134.2 -151.8    9.8] path   5.7 gap  49.6 score  154.6 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.2 -151.8    9.8] path   4.9 gap  49.9 score  154.7 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.8 -151.8    9.2] path   5.2 gap  49.8 score  154.7 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 133.2 -151.8    9.2] path   5.0 gap  50.0 score  154.9 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 134.2 -153.2    9.2] path  10.5 gap  48.3 score  155.3 roof 0 below  0.5 above  0.0 sky 0
+    cand [ 134.2 -151.2    9.8] path   5.1 gap  50.1 score  155.4 roof 0 below  9.0 above  0.5 sky 0
+t 385.8 pos [ 133.7 -151.     7. ] chosen [ 133.8 -151.8    9.8] n_front 262 black 3 air_up 3.5 air_dn 6.0 rd 6.7
+    cand [ 142.8 -179.8   18.8] path  49.3 gap  19.8 score  108.6 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 141.8 -155.2    8.8] path  11.8 gap  44.6 score  145.6 roof 1 below  7.5 above  1.0 sky 0
+    cand [ 141.8 -155.8    9.8] path  16.3 gap  44.0 score  148.2 roof 0 below  8.5 above  0.0 sky 0
+    cand [ 138.2 -153.2    9.2] path   9.3 gap  47.2 score  151.0 roof 1 below  8.5 above  1.5 sky 0
+    cand [ 137.8 -153.2    9.2] path   9.2 gap  47.3 score  151.2 roof 1 below  7.5 above  1.0 sky 0
+    cand [ 137.8 -152.8    9.2] path   8.0 gap  47.8 score  151.4 roof 1 below  7.5 above  1.5 sky 0
+    cand [ 138.2 -152.8   10.2] path   9.7 gap  47.6 score  152.4 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 138.8 -152.8   10.2] path  10.1 gap  47.4 score  152.4 roof 1 below  8.5 above  0.5 sky 0
+t 386.8 pos [ 133.9 -151.9    7.4] chosen [ 133.8 -151.8    9.8] n_front 244 black 3 air_up 2.5 air_dn 6.5 rd 6.7
+    cand [ 142.8 -179.8   18.8] path  47.6 gap  19.8 score  107.0 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 141.8 -155.2    9.2] path  13.2 gap  44.5 score  146.7 roof 1 below  8.0 above  0.5 sky 0
+    cand [ 133.8 -151.8    9.8] path   3.8 gap  49.8 score  153.1 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.8 -151.8    9.2] path   3.7 gap  49.8 score  153.2 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 134.2 -151.8    9.8] path   4.4 gap  49.6 score  153.3 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.2 -151.8    9.8] path   4.0 gap  49.9 score  153.7 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.2 -151.8    9.2] path   4.0 gap  50.0 score  153.9 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 135.2 -151.2    9.8] path   4.6 gap  49.8 score  154.1 roof 0 below  9.0 above  0.5 sky 0
+t 387.8 pos [ 133.7 -151.7    6.9] chosen [ 133.8 -151.8    9.8] n_front 225 black 3 air_up 3.0 air_dn 6.0 rd 5.9
+    cand [ 142.8 -179.8   18.8] path  49.1 gap  19.8 score  108.5 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 133.8 -151.8    9.8] path   4.4 gap  49.8 score  153.7 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 134.2 -151.8    9.8] path   5.0 gap  49.6 score  153.9 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.8 -151.8    9.2] path   4.4 gap  49.8 score  153.9 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 133.2 -151.8    9.8] path   4.5 gap  49.9 score  154.3 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 135.2 -151.2    9.8] path   5.1 gap  49.8 score  154.6 roof 0 below  9.0 above  0.5 sky 0
+    cand [ 134.8 -151.2    9.8] path   4.8 gap  50.0 score  154.6 roof 0 below  9.0 above  0.5 sky 0
+    cand [ 134.2 -151.2    9.8] path   4.3 gap  50.1 score  154.6 roof 0 below  9.0 above  0.5 sky 0
+t 388.8 pos [ 133.7 -150.7    6.6] chosen [ 142.8 -156.8    8.8] n_front 227 black 3 air_up 3.5 air_dn 6.0 rd 6.0
+    cand [ 142.8 -179.8   18.8] path  49.1 gap  19.8 score  108.4 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 142.8 -156.8    8.8] path  14.5 gap  42.9 score  143.3 roof 0 below  7.5 above  1.0 sky 0
+    cand [ 142.2 -156.2    8.8] path  14.0 gap  43.5 score  144.6 roof 0 below  7.5 above  1.0 sky 0
+    cand [ 142.2 -155.8    8.8] path  13.0 gap  44.0 score  145.0 roof 1 below  7.5 above  1.0 sky 0
+    cand [ 142.2 -156.2    9.8] path  16.4 gap  43.4 score  146.6 roof 0 below  8.5 above  0.5 sky 0
+    cand [ 133.8 -151.8    9.8] path   3.4 gap  49.8 score  152.7 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 134.2 -151.8    9.8] path   4.0 gap  49.6 score  152.9 roof 0 below  9.0 above  0.0 sky 0
+    cand [ 133.8 -151.8    9.2] path   3.5 gap  49.8 score  153.0 roof 0 below  8.5 above  0.5 sky 0
+t 389.8 pos [ 135.2 -151.     6.8] chosen [ 142.8 -156.8    8.8] n_front 210 black 3 air_up 3.5 air_dn 5.5 rd 5.9
+    cand [ 142.8 -179.8   18.8] path  47.4 gap  19.8 score  106.7 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 142.8 -156.8    8.8] path  12.8 gap  42.9 score  141.6 roof 0 below  7.5 above  0.5 sky 0
+    cand [ 142.8 -156.2    8.8] path  11.7 gap  43.4 score  141.9 roof 1 below  7.5 above  0.5 sky 0
+    cand [ 140.8 -158.2    5.2] path  14.3 gap  42.6 score  142.0 roof 0 below  0.5 above  1.0 sky 0
+    cand [ 140.8 -157.2    5.2] path  11.6 gap  43.5 score  142.1 roof 1 below  1.5 above  1.0 sky 0
+    cand [ 140.8 -157.8    5.2] path  13.0 gap  43.0 score  142.1 roof 1 below  0.5 above  1.0 sky 0
+    cand [ 141.2 -158.2    5.8] path  15.1 gap  42.3 score  142.1 roof 0 below  1.5 above  0.5 sky 0
+    cand [ 142.2 -156.2    8.8] path  12.3 gap  43.5 score  142.9 roof 0 below  7.5 above  0.5 sky 0
+t 390.8 pos [ 137.8 -152.4    6.7] chosen [ 142.8 -158.2    6.8] n_front 207 black 3 air_up 3.5 air_dn 5.0 rd 5.6
+    cand [ 142.8 -179.8   18.8] path  44.4 gap  19.8 score  103.8 roof 1 below  0.5 above  8.5 sky 0
+    cand [ 143.2 -157.8    6.8] path  10.0 gap  42.2 score  136.7 roof 1 below  5.5 above  1.0 sky 0
+    cand [ 142.8 -158.2    6.8] path  11.7 gap  41.8 score  137.2 roof 0 below  5.0 above  0.5 sky 0
+    cand [ 141.2 -158.8    5.2] path  11.8 gap  42.0 score  137.8 roof 0 below  1.5 above  0.5 sky 0
+    cand [ 141.2 -157.8    5.2] path   9.5 gap  42.9 score  138.3 roof 1 below  4.0 above  0.5 sky 0
+    cand [ 141.2 -158.2    5.8] path  11.4 gap  42.3 score  138.4 roof 0 below  4.5 above  0.5 sky 0
+    cand [ 142.2 -158.2    6.8] path  13.0 gap  41.9 score  138.9 roof 0 below  0.5 above  0.0 sky 0
+    cand [ 140.8 -158.2    5.2] path  11.2 gap  42.6 score  138.9 roof 0 below  1.5 above  0.5 sky 0
+t 391.8 pos [ 140.3 -153.8    6.5] chosen [ 146.8 -182.2    3.2] n_front 192 black 3 air_up 4.0 air_dn 4.5 rd 5.3
+    cand [ 147.2 -183.2    4.8] path  39.6 gap  18.0 score   93.5 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  35.3 gap  19.5 score   93.9 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  34.9 gap  19.7 score   94.1 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 147.2 -182.2    3.8] path  36.5 gap  19.2 score   94.2 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  39.2 gap  18.4 score   94.4 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 145.8 -160.8    8.8] path  14.4 gap  38.6 score  130.1 roof 0 below  7.5 above  0.0 sky 0
+    cand [ 145.8 -160.2    8.2] path  12.7 gap  39.1 score  130.1 roof 0 below  7.0 above  0.5 sky 0
+    cand [ 145.2 -160.2    8.2] path  14.0 gap  39.2 score  131.6 roof 0 below  7.0 above  0.5 sky 0
+t 392.8 pos [ 141.7 -155.6    5.6] chosen [ 146.8 -182.2    3.2] n_front 180 black 3 air_up 3.5 air_dn 4.0 rd 4.4
+    cand [ 147.2 -183.2    4.8] path  37.3 gap  18.0 score   91.2 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  33.0 gap  19.5 score   91.6 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  32.6 gap  19.7 score   91.8 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 147.2 -182.2    3.8] path  34.2 gap  19.2 score   91.9 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  36.9 gap  18.4 score   92.1 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 142.8 -161.2    6.2] path   9.1 gap  39.1 score  126.3 roof 0 below  1.5 above  0.5 sky 0
+    cand [ 142.8 -160.8    6.2] path   7.8 gap  39.5 score  126.5 roof 0 below  1.5 above  0.5 sky 0
+    cand [ 144.8 -160.8    8.2] path  10.1 gap  38.8 score  126.5 roof 0 below  1.5 above  0.5 sky 0
+t 393.8 pos [ 142.8 -157.2    4.8] chosen [ 146.8 -182.2    3.2] n_front 135 black 3 air_up 3.5 air_dn 3.5 rd 3.8
+    cand [ 147.2 -183.2    4.8] path  35.0 gap  18.0 score   88.8 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  30.3 gap  19.5 score   88.9 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  29.9 gap  19.7 score   89.1 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 147.2 -182.2    3.8] path  31.5 gap  19.2 score   89.2 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  34.5 gap  18.4 score   89.7 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.2 -163.8    8.8] path  14.9 gap  35.6 score  121.6 roof 0 below  7.5 above  0.0 sky 0
+    cand [ 147.2 -164.2    9.2] path  17.5 gap  34.9 score  122.1 roof 0 below  8.0 above  0.0 sky 0
+    cand [ 145.8 -163.8    8.8] path  15.4 gap  35.6 score  122.3 roof 0 below  1.0 above  0.0 sky 0
+t 394.8 pos [ 143.6 -159.8    4.3] chosen [ 146.8 -182.2    3.2] n_front 104 black 3 air_up 4.0 air_dn 3.0 rd 3.5
+    cand [ 146.8 -182.2    3.2] path  27.3 gap  19.5 score   85.9 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -183.2    4.8] path  32.2 gap  18.0 score   86.1 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  26.9 gap  19.7 score   86.1 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  25.7 gap  20.2 score   86.2 roof 1 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  28.5 gap  19.2 score   86.2 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  31.8 gap  18.4 score   87.0 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 142.2 -173.2   16.2] path  28.7 gap  26.2 score  107.4 roof 1 below  1.5 above 10.5 sky 0
+    cand [ 144.2 -164.8    6.8] path   9.3 gap  35.3 score  115.2 roof 1 below  0.5 above  1.0 sky 0
+t 395.8 pos [ 144.  -162.8    4.1] chosen [ 146.8 -182.2    3.2] n_front 93 black 3 air_up 3.0 air_dn 3.0 rd 3.5
+    cand [ 146.8 -182.2    3.2] path  24.3 gap  19.5 score   82.9 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -183.2    4.8] path  29.2 gap  18.0 score   83.1 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  23.9 gap  19.7 score   83.1 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  22.7 gap  20.2 score   83.2 roof 1 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  25.5 gap  19.2 score   83.2 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  28.8 gap  18.4 score   84.0 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 142.2 -173.2   16.2] path  25.7 gap  26.2 score  104.4 roof 1 below  1.5 above 10.5 sky 0
+    cand [ 144.2 -165.2    6.8] path   5.0 gap  34.8 score  109.6 roof 1 below  5.5 above  1.0 sky 0
+t 396.8 pos [ 144.6 -165.8    3.9] chosen [ 146.8 -182.2    3.2] n_front 83 black 3 air_up 3.5 air_dn 2.5 rd 3.1
+    cand [ 147.2 -183.2    4.8] path  25.9 gap  18.0 score   79.8 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  22.0 gap  19.5 score   80.6 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  25.5 gap  18.4 score   80.7 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  21.6 gap  19.7 score   80.8 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  20.4 gap  20.2 score   80.9 roof 1 below  2.0 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  23.2 gap  19.2 score   80.9 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 142.8 -173.8   15.8] path  22.3 gap  25.7 score   99.3 roof 1 below  7.5 above 10.5 sky 0
+    cand [ 144.2 -165.2    6.8] path   4.1 gap  34.8 score  108.6 roof 1 below  5.5 above  1.0 sky 0
+t 397.8 pos [ 145.6 -168.6    3.6] chosen [ 146.8 -182.2    3.2] n_front 58 black 3 air_up 9.0 air_dn 2.0 rd 2.4
+    cand [ 147.2 -183.2    4.8] path  22.5 gap  18.0 score   76.4 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  22.1 gap  18.4 score   77.3 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  19.9 gap  19.5 score   78.5 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  19.4 gap  19.7 score   78.6 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 147.2 -182.2    3.8] path  20.9 gap  19.2 score   78.7 roof 1 below  3.0 above  1.5 sky 0
+    cand [ 146.8 -181.8    2.8] path  18.2 gap  20.2 score   78.7 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 146.8 -181.2    2.8] path  16.9 gap  20.6 score   78.7 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 142.8 -172.2    5.2] path   7.4 gap  28.9 score   94.1 roof 1 below  2.5 above  1.0 sky 0
+t 398.8 pos [ 145.8 -171.6    3.6] chosen [ 146.8 -182.2    3.2] n_front 38 black 3 air_up 23.0 air_dn 1.5 rd 1.8
+    cand [ 147.2 -183.2    4.8] path  19.5 gap  18.0 score   73.4 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  19.1 gap  18.4 score   74.3 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  17.1 gap  19.5 score   75.7 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  16.5 gap  19.7 score   75.7 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  15.2 gap  20.2 score   75.7 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 146.8 -181.2    2.8] path  13.9 gap  20.6 score   75.7 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  18.3 gap  19.2 score   76.0 roof 1 below  2.5 above  1.5 sky 0
+    cand [ 142.8 -173.8   15.8] path  19.5 gap  25.7 score   96.5 roof 1 below  7.5 above 10.5 sky 0
+t 399.8 pos [ 145.9 -174.6    3.7] chosen [ 146.8 -182.2    3.2] n_front 15 black 3 air_up 24.5 air_dn 2.0 rd 2.4
+    cand [ 147.2 -183.2    4.8] path  17.4 gap  18.0 score   71.3 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  17.0 gap  18.4 score   72.2 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  15.3 gap  19.5 score   73.9 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  14.8 gap  19.7 score   74.0 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  13.5 gap  20.2 score   74.0 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  16.3 gap  19.2 score   74.0 roof 1 below  2.5 above  1.5 sky 0
+    cand [ 142.8 -173.8   15.8] path  19.2 gap  25.7 score   96.1 roof 1 below  7.5 above 10.5 sky 0
+    cand [ 147.2 -164.2    9.2] path  20.0 gap  34.9 score  124.5 roof 0 below  8.0 above  0.0 sky 0
+t 400.8 pos [ 146.8 -176.7    4. ] chosen [ 146.8 -182.2    3.2] n_front 14 black 3 air_up 23.0 air_dn 2.5 rd 4.1
+    cand [ 147.2 -183.2    4.8] path  17.7 gap  18.0 score   71.6 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  17.3 gap  18.4 score   72.5 roof 1 below  3.5 above  0.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  17.2 gap  19.5 score   75.7 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 146.8 -182.2    2.8] path  16.6 gap  19.7 score   75.8 roof 0 below  1.5 above  2.0 sky 0
+    cand [ 146.8 -181.8    2.8] path  15.3 gap  20.2 score   75.8 roof 1 below  1.5 above  1.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  18.1 gap  19.2 score   75.8 roof 1 below  2.5 above  1.5 sky 0
+    cand [ 142.8 -173.8   15.8] path  22.0 gap  25.7 score   99.0 roof 1 below  7.5 above 10.5 sky 0
+    cand [ 147.2 -164.2    8.8] path  19.5 gap  34.9 score  124.4 roof 0 below  7.5 above  0.5 sky 0
+t 401.8 pos [ 147.2 -176.7    3.1] chosen [ 146.8 -182.2    3.2] n_front 8 black 3 air_up 24.0 air_dn 2.0 rd 2.6
+    cand [ 147.2 -183.2    4.8] path  16.9 gap  18.0 score   70.8 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  16.5 gap  18.4 score   71.7 roof 1 below  3.0 above  0.5 sky 0
+    cand [ 147.2 -182.2    3.8] path  16.4 gap  19.2 score   74.1 roof 1 below  2.5 above  1.5 sky 0
+    cand [ 146.8 -182.2    3.2] path  15.8 gap  19.5 score   74.4 roof 0 below  2.0 above  1.5 sky 0
+    cand [ 144.8 -159.2    7.8] path  22.6 gap  40.3 score  143.7 roof 1 below  6.5 above  0.5 sky 0
+    cand [ 124.2 -153.8    2.8] path  53.2 gap  52.6 score  210.9 roof 0 below  1.0 above  5.0 sky 0
+    cand [ 124.2 -153.2    2.8] path  53.6 gap  53.0 score  212.6 roof 1 below  1.0 above  5.0 sky 0
+    cand [ 123.8 -153.8    2.2] path  54.2 gap  52.9 score  212.8 roof 0 below  1.0 above  5.5 sky 0
+t 402.8 pos [ 147.4 -178.4    2.7] chosen [ 124.2 -153.8    2.8] n_front 7 black 3 air_up 24.5 air_dn 1.5 rd 2.3
+    cand [ 147.8 -182.8    4.8] path  14.1 gap  18.3 score   69.1 roof 1 below  1.0 above  5.5 sky 0
+    cand [ 147.2 -183.2    4.8] path  16.0 gap  18.0 score   69.9 roof 1 below  1.0 above  0.5 sky 0
+    cand [ 147.2 -182.8    4.8] path  15.5 gap  18.4 score   70.8 roof 1 below  1.0 above  0.5 sky 0
+    cand [ 144.8 -159.2    7.8] path  24.9 gap  40.3 score  145.9 roof 1 below  6.5 above  0.5 sky 0
+    cand [ 124.2 -153.8    2.8] path  55.4 gap  52.6 score  213.1 roof 0 below  1.0 above  5.0 sky 0
+    cand [ 124.2 -153.2    2.8] path  55.8 gap  53.0 score  214.8 roof 1 below  1.0 above  5.0 sky 0
+    cand [ 123.8 -153.8    2.2] path  56.4 gap  52.9 score  215.1 roof 0 below  1.0 above  5.5 sky 0
+t 403.8 pos [ 147.5 -178.3    2.7] chosen [ 124.2 -153.8    2.8] n_front 4 black 3 air_up 24.5 air_dn 1.5 rd 2.3
+    cand [ 144.8 -159.2    7.8] path  24.9 gap  40.3 score  145.9 roof 1 below  6.5 above  0.5 sky 0
+    cand [ 124.2 -153.8    2.8] path  55.4 gap  52.6 score  213.1 roof 0 below  1.0 above  5.0 sky 0
+    cand [ 124.2 -153.2    2.8] path  55.8 gap  53.0 score  214.8 roof 1 below  1.0 above  5.0 sky 0
+    cand [ 123.8 -153.8    2.2] path  56.4 gap  52.9 score  215.1 roof 0 below  1.0 above  5.5 sky 0
+t 404.8 pos [ 147.6 -175.8    2.7] chosen [ 124.2 -153.8    2.8] n_front 3 black 3 air_up 24.0 air_dn 1.5 rd 1.9
+    cand [ 124.2 -153.8    2.8] path  51.1 gap  52.6 score  208.8 roof 0 below  1.0 above  5.0 sky 0
+    cand [ 124.2 -153.2    2.8] path  51.5 gap  53.0 score  210.5 roof 1 below  1.0 above  5.0 sky 0
+    cand [ 123.8 -153.8    2.2] path  52.1 gap  52.9 score  210.7 roof 0 below  1.0 above  5.5 sky 0
+argv[0]=

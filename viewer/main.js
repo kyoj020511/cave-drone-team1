@@ -469,7 +469,7 @@ setInterval(() => {
   if (replayAt == null || !replayPlaying) return;
   if (replayAt >= history.length - 1) { goLive(); return; }
   showReplay(replayAt + Number($("rpSpeed").value), false);
-}, 100);
+}, Number(new URLSearchParams(location.search).get("rptick")) || 100);   // ?rptick=400: 1/4 pace, for screen capture
 
 function onState(msg) {
   if (!initMsg) return;

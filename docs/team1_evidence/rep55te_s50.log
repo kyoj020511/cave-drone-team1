@@ -1,0 +1,49 @@
+pybullet build time: Oct 21 2025 10:47:45
+argv[0]=
+target error 20.0 given [ 152.6 -217.8   23.4] true [ 150.  -237.3   20. ] off 20.0
+[team1] t=5.0 s: at the entrance, exploring
+t=  10.0 explore  true [21.3 -2.8  4.7] odom-true 0.2 est-true 0.3 m loc 0/0 to survivor 268 m  step med 67 max 498 ms hits 0 flying  wall 41s
+t=  20.0 explore  true [41.6 -5.8  3.4] odom-true 0.2 est-true 0.3 m loc 0/0 to survivor 256 m  step med 80 max 921 ms hits 0 flying  wall 95s
+t=  30.0 explore  true [67.4 -1.1  3. ] odom-true 0.3 est-true 0.2 m loc 0/0 to survivor 251 m  step med 107 max 1106 ms hits 0 flying  wall 168s
+t=  40.0 explore  true [92.8 -3.9  4. ] odom-true 0.3 est-true 0.2 m loc 0/0 to survivor 241 m  step med 140 max 1271 ms hits 0 flying  wall 247s
+t=  50.0 explore  true [100.2 -25.1   5.9] odom-true 0.3 est-true 0.4 m loc 0/0 to survivor 218 m  step med 117 max 1271 ms hits 0 flying  wall 295s
+t=  60.0 explore  true [103.4 -53.    5.3] odom-true 0.5 est-true 0.5 m loc 0/0 to survivor 191 m  step med 102 max 829 ms hits 0 flying  wall 333s
+t=  70.0 explore  true [100.8 -80.1   3. ] odom-true 0.7 est-true 0.7 m loc 0/0 to survivor 166 m  step med 97 max 779 ms hits 0 flying  wall 367s
+t=  80.0 explore  true [ 114.9 -104.8    3.4] odom-true 0.9 est-true 1.1 m loc 0/0 to survivor 138 m  step med 83 max 580 ms hits 0 flying  wall 398s
+t=  90.0 explore  true [ 121.8 -126.7    7.3] odom-true 1.1 est-true 1.0 m loc 0/0 to survivor 115 m  step med 72 max 688 ms hits 0 flying  wall 432s
+t= 100.0 explore  true [ 126.  -153.8    5.5] odom-true 1.3 est-true 1.2 m loc 0/0 to survivor 88 m  step med 73 max 696 ms hits 0 flying  wall 469s
+t= 110.0 explore  true [ 140.9 -154.1    2.7] odom-true 1.4 est-true 1.6 m loc 0/0 to survivor 85 m  step med 80 max 696 ms hits 0 flying  wall 511s
+t= 120.0 explore  true [ 149.1 -177.6    6.3] odom-true 1.3 est-true 1.4 m loc 0/0 to survivor 61 m  step med 81 max 820 ms hits 0 flying  wall 548s
+t= 130.0 explore  true [ 148.8 -180.2   11.1] odom-true 1.3 est-true 1.2 m loc 0/0 to survivor 58 m  step med 79 max 981 ms hits 0 flying  wall 589s
+t= 140.0 explore  true [ 150.  -178.7   15.6] odom-true 1.3 est-true 1.5 m loc 0/0 to survivor 59 m  step med 436 max 981 ms hits 0 flying  wall 650s
+t= 150.0 explore  true [ 150.7 -193.3   25. ] odom-true 1.4 est-true 1.4 m loc 0/0 to survivor 44 m  step med 81 max 757 ms hits 0 flying  wall 679s
+t= 160.0 explore  true [ 152.3 -202.6   23.1] odom-true 1.5 est-true 1.5 m loc 0/0 to survivor 35 m  step med 71 max 757 ms hits 0 flying  wall 709s
+t= 170.0 explore  true [ 156.9 -198.2   22.3] odom-true 1.5 est-true 1.3 m loc 0/0 to survivor 40 m  step med 72 max 1686 ms hits 0 flying  wall 751s
+t= 180.0 explore  true [ 148.7 -204.8   24.4] odom-true 1.5 est-true 1.4 m loc 0/16 to survivor 33 m  step med 69 max 1686 ms hits 0 flying  wall 780s
+t= 190.0 explore  true [ 140.4 -203.4   22. ] odom-true 1.4 est-true 1.3 m loc 0/33 to survivor 35 m  step med 71 max 805 ms hits 0 flying  wall 812s
+t= 200.0 explore  true [ 142.2 -198.9   23.2] odom-true 1.4 est-true 1.5 m loc 0/49 to survivor 39 m  step med 73 max 949 ms hits 0 flying  wall 843s
+t= 210.0 explore  true [ 146.7 -201.3   23.8] odom-true 1.4 est-true 1.3 m loc 9/66 to survivor 36 m  step med 71 max 1039 ms hits 0 flying  wall 877s
+t= 220.0 explore  true [ 150.4 -214.1   23.3] odom-true 1.7 est-true 1.3 m loc 26/83 to survivor 23 m  step med 70 max 1039 ms hits 0 flying  wall 908s
+[team1] t=220.5 s: at the given survivor position, nothing seen yet; exploring around it
+t= 230.0 explore  true [ 149.7 -221.    31.2] odom-true 1.7 est-true 0.5 m loc 42/99 to survivor 20 m  step med 71 max 839 ms hits 0 flying  wall 944s
+t= 240.0 explore  true [ 151.3 -234.    26.3] odom-true 2.0 est-true 1.1 m loc 59/116 to survivor 7 m  step med 62 max 836 ms hits 0 flying  wall 969s
+[team1] t=244.7 s: survivor seen 3.1 m away, approaching
+[team1] t=246.0 s: survivor reached (1.9 m), heading back (217 breadcrumbs)
+t= 250.0 return   true [ 150.6 -226.9   23.5] odom-true 1.8 est-true 1.1 m loc 66/133 to survivor 11 m  step med 56 max 916 ms hits 0 flying  wall 993s
+t= 260.0 return   true [ 149.8 -197.    25.3] odom-true 1.3 est-true 1.4 m loc 84/151 to survivor 41 m  step med 66 max 916 ms hits 0 flying  wall 1023s
+t= 270.0 return   true [ 149.9 -174.6   17.1] odom-true 1.1 est-true 1.9 m loc 104/171 to survivor 63 m  step med 78 max 1028 ms hits 0 flying  wall 1058s
+t= 280.0 return   true [ 149.  -168.2   10.2] odom-true 0.9 est-true 1.8 m loc 124/191 to survivor 70 m  step med 74 max 1028 ms hits 0 flying  wall 1090s
+t= 290.0 return   true [ 137.3 -152.2    4.1] odom-true 0.8 est-true 1.3 m loc 144/211 to survivor 87 m  step med 67 max 826 ms hits 0 flying  wall 1121s
+t= 300.0 return   true [ 122.4 -130.2    7.3] odom-true 0.6 est-true 1.4 m loc 164/231 to survivor 111 m  step med 73 max 732 ms hits 0 flying  wall 1151s
+t= 310.0 return   true [ 117.7 -108.1    2.1] odom-true 0.7 est-true 1.1 m loc 184/251 to survivor 134 m  step med 64 max 671 ms hits 0 flying  wall 1180s
+t= 320.0 return   true [102.5 -84.8   2.4] odom-true 0.9 est-true 0.8 m loc 204/271 to survivor 161 m  step med 59 max 705 ms hits 0 flying  wall 1208s
+t= 330.0 return   true [101.7 -58.2   5. ] odom-true 1.2 est-true 0.9 m loc 224/291 to survivor 186 m  step med 65 max 705 ms hits 0 flying  wall 1235s
+t= 340.0 return   true [ 99.4 -29.2   5.1] odom-true 1.6 est-true 0.8 m loc 244/311 to survivor 215 m  step med 76 max 559 ms hits 0 flying  wall 1265s
+t= 350.0 return   true [95.4 -4.7  3. ] odom-true 1.9 est-true 0.6 m loc 264/331 to survivor 239 m  step med 77 max 629 ms hits 0 flying  wall 1293s
+t= 360.0 return   true [69.1 -0.5  3.5] odom-true 2.0 est-true 0.6 m loc 284/351 to survivor 251 m  step med 68 max 629 ms hits 0 flying  wall 1322s
+t= 370.0 return   true [40.  -1.1  4.9] odom-true 2.1 est-true 0.8 m loc 304/371 to survivor 261 m  step med 75 max 597 ms hits 0 flying  wall 1352s
+t= 380.0 return   true [16.2 -3.3  4.6] odom-true 2.1 est-true 0.6 m loc 324/391 to survivor 270 m  step med 75 max 597 ms hits 0 flying  wall 1381s
+[team1] t=382.2 s: GPS back, odometry off by 0.5 m, flying home
+[team1] t=388.6 s: over the base by GPS, landing
+score: {"mission": "rescue", "difficulty": "\ud558", "score": 388.7, "lap_time_s": 388.7, "success": true, "rescued_at_s": {"0": 244.9}, "laps_s": {"0": 388.7}, "artifacts_found": 1, "artifacts_total": 1, "returned": [0], "crashed": [], "crash_cause": {}, "collisions": [1], "worst_hit_ms": [0.72], "out_of_course": [], "battery_dead": [], "coverage": 0.091, "final_drift_m": [2.14], "distance_m": [862.0], "time_s": 388.7}
+battery_end: 0.616 status: landed
