@@ -178,8 +178,8 @@ battery_end: 0.615 status: out
 
 ```
 t 398.8 ... air_up 23.0 air_dn ...
-t 403.8 pos [ 147.5 -178.3    2.7] chosen [ 124.2 -153.8    2.8] n_front 4 ... air_up 24.5 air_dn 1.5
-t 404.8 pos [ 147.6 -175.8    2.7] chosen [ 124.2 -153.8    2.8] n_front 3 ... air_up 24.0 air_dn 1.5
+t 403.8 pos [147.5 -178.3 2.7] chosen [124.2 -153.8 2.8] n_front 4 ... air_up 24.5 air_dn 1.5
+t 404.8 pos [147.6 -175.8 2.7] chosen [124.2 -153.8 2.8] n_front 3 ... air_up 24.0 air_dn 1.5
 ```
 
 ![도전 시드 58 코스 이탈](team1_figs/fig3_te58_out_of_course.png)
