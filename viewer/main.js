@@ -12,7 +12,9 @@ const LIGHT_GAIN = Number(new URLSearchParams(location.search).get("light")) || 
 // Drone model (glTF, y-up, metres, nose on +x): our own quadrotor, built by drone_3d_model/build_drone.py.
 // Each rotor is a node named prop_ccw_* / prop_cw_* with its origin on the shaft. Without the file
 // the drones stay spheres.
-const DRONE_MODEL = "/drone_3d_model/drone.glb";
+// Team 1 demo: "Buster Drone" (drone_3d_model/prep_buster.py); ?drone=quad for the original quad.
+const DRONE_MODEL = new URLSearchParams(location.search).get("drone") === "quad"
+  ? "/drone_3d_model/drone.glb" : "/drone_3d_model/buster_drone.glb";
 const FPV_OFFSET = new THREE.Vector3(0.14, 0, 0.03);   // camera position in the body frame
 const PROP_SPEED = 45;           // rad/s on screen at hover (real rotors are far faster; this reads as spinning)
 const MIX_TILT = 0.35;           // share of a rotor's thrust the roll/pitch demand may add or take

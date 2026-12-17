@@ -18,3 +18,9 @@ CC BY 4.0, from the same source.
 The drone model, `drone_3d_model/drone.glb`, was made for this project by
 `drone_3d_model/build_drone.py` (Blender) and is released under CC0 1.0. Without it drones are
 drawn as spheres.
+
+The Team 1 demo drone, `drone_3d_model/buster_drone.glb`, is "Buster Drone" by LaVADraGoN
+(https://sketchfab.com/3d-models/buster-drone-294e79652f494130ad2ab00a13fdbafd), CC BY 4.0,
+converted by `drone_3d_model/prep_buster.py` (flight pose baked, display stand removed, rescaled,
+textures re-encoded). The viewer draws it by default; open the viewer with `?drone=quad` for the
+original quad.
