@@ -68,7 +68,7 @@ HOLD_REPLAN_T = 3.0   # s between plans while no goal is in reach
 CLEAR_MIN = 0.7       # m from a rock voxel centre: flyable
 CLEAR_PREF = 1.5      # m: closer than this to rock costs extra ...
 CLEAR_K = 3.0         # ... up to (1 + CLEAR_K) x the length at CLEAR_MIN
-W_GOAL = 3.0          # v19r8: 3 as W_SHELL (te explored ~70 m further by t=100 s); weight of the straight distance to the survivor in choosing a frontier
+W_GOAL = 4.0          # v19r51 (was 3; std 40 seeds -2.7 s); v19r8: 3 as W_SHELL (te explored ~70 m further by t=100 s); weight of the straight distance to the survivor in choosing a frontier
                       # (1: path cost + straight-line rest, the A* estimate of the whole way)
 GOAL_MIN = 3.0        # m: frontiers closer than this are not worth a plan
 FRONT_FRAC = 0.3      # share of unknown voxels within 1 m (5x5x5) a frontier needs: open unknown
@@ -142,7 +142,7 @@ ESCAPE_LOOK = 1.0     # m: rock this close sideways sets the way out
 ESCAPE_DZ = 0.5       # m up / down: rock at flight level
 CONE_R, CONE_GAP, CONE_A, CONE_VMIN, CONE_VZ = 0.6, 0.6, 1.5, 0.5, 0.7   # v19r40 (te only): see cone_limit
 AIR_LOOK, AIR_GOAL, AIR_CLIMB, AIR_SINK, AIR_V = 26.0, 15.0, 18.0, 22.0, 0.5   # v19r41 (te only): m of air mapped below; see air_run (te20 seed 12 up the 32 m shaft)
-AIR_UP_LOOK, AIR_UP_GOAL, AIR_UP_CLIMB = 30.0, 25.0, 26.0   # v19r42 (te only): m of air mapped overhead (te20 seed 21, 28 out of course low under the 32 m shaft, roof 30 m up)
+AIR_UP_LOOK, AIR_UP_GOAL, AIR_UP_CLIMB = 30.0, 25.0, 22.0   # v19r50: climb at 22 (was 26; te20 seed 58 out at 24.5 m mapped, the LiDAR maps short overhead); v19r42 (te only): m of air mapped overhead (te20 seed 21, 28 out of course low under the 32 m shaft, roof 30 m up)
 ROOF_GOAL, ROOF_STOP = 1.5, 1.2   # v19r40 (te only): m, no goals / no climbing this close under rock
 ROOF_GAP, ROOF_FLOOR, ROOF_V = 0.8, 2.0, 0.8   # v19r33 (te only): m roof gap, m floor gap, m/s down. Under a
 #   roof the ceiling effect sucked the drone up at -0.2..-0.3 m/s asked; it slid up the sloped roof of the
@@ -151,6 +151,7 @@ ESCAPE_Z = 0.3        # m/s up / down at most while leaving a wall (1.5 m/s up w
 OPEN_FLOOR, OPEN_CLIMB = 5.0, 0.5   # v19r27: was 2.5 (te20 seed 23: 29.6 m under the roof at 1.9 m); m rangefinder, m/s: over a floor with no roof mapped within
 #                       COVER_M, keep this high (v10 seed 1: out of course at the foot of the shaft
 #                       with the odometry 4.9 m off; the rangefinder does not drift)
+IN_K = 0.0            # v19r55: no cost inside the sphere (v19r49: 1/3 still held te20 seed 12 in a room on the near side for 200 s); see shell_cost
 W_SHELL = 3.0         # weight of target_gap in choosing a frontier with target_error_m > 0 (W_GOAL 1.0: v13 seed 1
 #                       turned back 24 m from the survivor for the near frontiers of a side chamber, rescue at 410 s)
 SHELL_W = 9.0         # m each side of the sphere of radius target_error_m round info["target"]
@@ -804,7 +805,7 @@ class Team1Agent(Agent):
         if not keep.any():
             return None
         cand, pts, current = cand[keep], pts[keep], current[keep]
-        score = plan.dist[cand] + (W_GOAL if self.terr <= 0 else W_SHELL) * self.target_gap(pts)
+        score = plan.dist[cand] + (W_GOAL if self.terr <= 0 else W_SHELL) * self.shell_cost(pts)
         # Keep to the current goal while it is still a candidate, unless another is clearly better.
         score = score - SWITCH * current
         return int(cand[np.argmin(score)])
@@ -843,6 +844,15 @@ class Team1Agent(Agent):
 
     def searching(self, obs):
         return self.mode == "explore" and self.target_gap(obs.pos[None])[0] < self.search_r()
+
+    def shell_cost(self, P):
+        """target_gap for choosing frontiers; with target_error_m > 0 the inside of the sphere costs
+        IN_K of it: crossing it is the way to the far side (v19r49: te20 seed 50 searched the near
+        side of the sphere for 600 s, the corridor to the survivor ran through its middle)."""
+        if self.terr <= 0:
+            return self.target_gap(P)
+        d = np.linalg.norm(np.asarray(P, dtype=float) - self.target, axis=1)
+        return np.where(d >= self.terr, d - self.terr, IN_K * (self.terr - d))
 
     def target_gap(self, P):
         """How far points are from where the survivor can be: from info["target"] itself, or with
